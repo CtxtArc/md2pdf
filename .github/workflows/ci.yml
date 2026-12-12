@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck bin/md2pdf install.sh tests/run.sh
+
+  test:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mermaid: [default, latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y pandoc poppler-utils
+      - name: Install md2pdf (mermaid ${{ matrix.mermaid }})
+        run: ./install.sh --prefix "$RUNNER_TEMP/md2pdf" --mermaid ${{ matrix.mermaid }}
+      - name: Doctor
+        run: |
+          echo "MD2PDF_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          MD2PDF_CHROME="$(command -v google-chrome)" "$RUNNER_TEMP/md2pdf/bin/md2pdf" --doctor
+      - name: Smoke tests
+        run: MD2PDF="$RUNNER_TEMP/md2pdf/bin/md2pdf" tests/run.sh
+      - name: Uninstall
+        run: |
+          ./install.sh --prefix "$RUNNER_TEMP/md2pdf" --uninstall
+          test ! -e "$RUNNER_TEMP/md2pdf/bin/md2pdf"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pdfs-mermaid-${{ matrix.mermaid }}
+          path: tests/out/*.pdf
