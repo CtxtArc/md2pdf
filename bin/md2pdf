@@ -1,0 +1,206 @@
+#!/usr/bin/env bash
+# md2pdf — GitHub-looking PDF from a Markdown file (pandoc + headless Chromium), with mermaid support.
+# https://github.com/CtxtArc/md2pdf
+set -euo pipefail
+
+REPO="${MD2PDF_REPO:-CtxtArc/md2pdf}"
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+prefix="$(dirname "$here")"
+share="${MD2PDF_SHARE:-$prefix/share/md2pdf}"          # same layout installed and in a git checkout
+[[ -f "$share/fit.js" ]] || { echo "md2pdf: data files not found in $share" >&2; exit 1; }
+
+version() { cat "$share/VERSION" 2>/dev/null || cat "$prefix/VERSION" 2>/dev/null || echo "unknown"; }
+
+usage() {
+  cat <<EOF
+md2pdf $(version) — GitHub-looking PDF from Markdown
+
+usage: md2pdf [options] FILE.md [OUT.pdf]
+
+options:
+  --chapters           start every "## " section on a new page
+  --sign               add the colophon line at the bottom of page 1, signed CtxtArc
+  --sign-text "TEXT"   same, with your own text (implies --sign)
+  -h, --help           this help
+  -V, --version        print the version
+
+maintenance:
+  --doctor             check dependencies and installation
+  --update             update md2pdf (and keep the installed mermaid version)
+  --update --check     only tell whether an update is available
+
+markers you can put in the Markdown (invisible on GitHub):
+  <!-- pagebreak -->
+  <!-- keep --> ... <!-- /keep -->
+  <!-- landscape --> ... <!-- /landscape -->
+  \`\`\`mermaid blocks are rendered as diagrams.
+
+environment:
+  MD2PDF_CHROME        Chromium/Chrome binary to use
+  MD2PDF_KEEP_HTML=1   keep the intermediate .print.html next to the input (debugging)
+EOF
+  exit "${1:-1}"
+}
+
+find_chrome() {
+  if [[ -n "${MD2PDF_CHROME:-}" ]]; then echo "$MD2PDF_CHROME"; return; fi
+  local c
+  for c in chromium chromium-browser google-chrome-stable google-chrome chrome; do
+    command -v "$c" 2>/dev/null && return
+  done
+  c="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  [[ -x "$c" ]] && { echo "$c"; return; }
+  return 1
+}
+
+# CSS string body: escape \ and ", non-ASCII as \hex (robust whatever the locale pandoc runs in)
+css_string() {
+  local s="$1" out="" ch i
+  for ((i = 0; i < ${#s}; i++)); do
+    ch="${s:i:1}"
+    case "$ch" in
+      '\'|'"') out+="\\$ch" ;;
+      [\ -~])  out+="$ch" ;;
+      *)       out+="$(printf '\\%x ' "'$ch")" ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
+# ------------------------------------------------------------------ maintenance
+doctor() {
+  local ok=1 c
+  echo "md2pdf      $(version)"
+  echo "data        $share"
+  echo "installed   $(cat "$share/.installed-by" 2>/dev/null || echo "from a git checkout / manually")"
+  if command -v pandoc >/dev/null; then echo "pandoc      $(pandoc --version | head -1)"
+  else echo "pandoc      MISSING (Arch: pacman -S pandoc-cli · Debian/Ubuntu: apt install pandoc)"; ok=0; fi
+  if c="$(find_chrome)"; then echo "chrome      $c ($("$c" --version 2>/dev/null | head -1))"
+  else echo "chrome      MISSING (Arch: pacman -S chromium · or set MD2PDF_CHROME)"; ok=0; fi
+  if [[ -f "$share/vendor/mermaid.min.js" ]]; then echo "mermaid     $(cat "$share/vendor/mermaid.version" 2>/dev/null || echo '?') (bundled)"
+  else echo "mermaid     not bundled — loaded from the CDN when needed (run install.sh to bundle it)"; fi
+  ((ok)) && echo "→ all good" || { echo "→ missing dependencies"; return 1; }
+}
+
+latest_version() {
+  local v
+  v="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null \
+        | sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -1)" || true
+  [[ -n "$v" ]] && { echo "$v release"; return; }
+  v="$(curl -fsSL "https://raw.githubusercontent.com/$REPO/main/VERSION" 2>/dev/null | head -1)" || true
+  [[ -n "$v" ]] && { echo "$v main"; return; }
+  return 1
+}
+
+newer() {  # newer A B → true if A > B (semver-ish)
+  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -1)" == "$1" ]]
+}
+
+update() {
+  local check_only="$1" force="$2" by cur latest ref kind tmp
+  command -v curl >/dev/null || { echo "md2pdf: curl is needed to update" >&2; return 1; }
+  by="$(cat "$share/.installed-by" 2>/dev/null || true)"
+  cur="$(version)"
+  read -r latest kind < <(latest_version) || { echo "md2pdf: cannot reach github.com/$REPO" >&2; return 1; }
+  if ! newer "$latest" "$cur" && [[ "$force" != 1 ]]; then
+    echo "md2pdf $cur is up to date"; return 0
+  fi
+  echo "md2pdf $cur → $latest available ($kind)"
+  [[ "$check_only" == 1 ]] && return 0
+  if [[ "$by" != install.sh* ]]; then
+    if [[ -d "$prefix/.git" ]]; then echo "this is a git checkout: run 'git -C $prefix pull'" >&2
+    else echo "md2pdf was not installed by install.sh: update it with your package manager" >&2; fi
+    return 1
+  fi
+  [[ "$kind" == release ]] && ref="v$latest" || ref="main"
+  tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
+  curl -fsSL "https://raw.githubusercontent.com/$REPO/$ref/install.sh" -o "$tmp/install.sh"
+  bash "$tmp/install.sh" --prefix "$prefix" --ref "$ref" \
+       --mermaid "$(cat "$share/vendor/mermaid.version" 2>/dev/null || echo default)"
+}
+
+# ------------------------------------------------------------------ arguments
+chapters=0; sign=0; sign_text=""; pos=(); mode=build; check=0; force=0
+while (($#)); do
+  case "$1" in
+    --chapters)    chapters=1 ;;
+    --sign)        sign=1 ;;
+    --sign-text)   [[ $# -ge 2 ]] || usage; sign=1; sign_text="$2"; shift ;;
+    --sign-text=*) sign=1; sign_text="${1#*=}" ;;
+    --doctor)      mode=doctor ;;
+    --update)      mode=update ;;
+    --check)       check=1 ;;
+    --force)       force=1 ;;
+    -V|--version)  echo "md2pdf $(version)"; exit 0 ;;
+    -h|--help)     usage 0 ;;
+    --)            shift; pos+=("$@"); break ;;
+    -*)            echo "md2pdf: unknown option $1" >&2; usage ;;
+    *)             pos+=("$1") ;;
+  esac
+  shift
+done
+case "$mode" in
+  doctor) doctor; exit ;;
+  update) update "$check" "$force"; exit ;;
+esac
+((${#pos[@]} >= 1 && ${#pos[@]} <= 2)) || usage
+
+# ------------------------------------------------------------------ build
+in="${pos[0]}"; out="${pos[1]:-${in%.*}.pdf}"
+[[ -f "$in" ]] || { echo "md2pdf: $in: no such file" >&2; exit 1; }
+command -v pandoc >/dev/null || { echo "md2pdf: pandoc not found (see md2pdf --doctor)" >&2; exit 1; }
+chrome="$(find_chrome)" || { echo "md2pdf: Chromium/Chrome not found (see md2pdf --doctor)" >&2; exit 1; }
+[[ "$out" == /* ]] || out="$PWD/$out"
+dir="$(cd "$(dirname "$in")" && pwd)"
+html="$dir/.$(basename "${in%.*}").print.html"   # next to the .md so relative images resolve
+tmp="$(mktemp -d)"
+if [[ -n "${MD2PDF_KEEP_HTML:-}" ]]; then trap 'rm -rf "$tmp"; echo "html kept: $html" >&2' EXIT
+else trap 'rm -rf "$tmp" "$html"' EXIT; fi
+
+extra=""
+if ((chapters)); then
+  extra+='.markdown-body hr:has(+ h2) { display: none; } .markdown-body h2 { break-before: page; } .markdown-body h1 + * h2, .markdown-body > h2:first-of-type { break-before: auto; }'
+fi
+
+# mermaid: only embedded when the document has a ```mermaid block
+has_mermaid=0; mermaid_ver=""
+if grep -qE '^[[:space:]]*(```|~~~)[[:space:]]*\{?\.?mermaid' "$in"; then
+  has_mermaid=1
+  if [[ -f "$share/vendor/mermaid.min.js" ]]; then
+    mermaid_ver="$(cat "$share/vendor/mermaid.version" 2>/dev/null || true)"
+    { echo '<script>'; cat "$share/vendor/mermaid.min.js"; echo '</script>'; } > "$tmp/head.html"
+  else
+    mermaid_ver="$(cat "$share/MERMAID_VERSION" "$prefix/MERMAID_VERSION" 2>/dev/null | head -1 || true)"; mermaid_ver="${mermaid_ver:-9.2.2}"
+    echo "<script src=\"https://cdn.jsdelivr.net/npm/mermaid@$mermaid_ver/dist/mermaid.min.js\"></script>" > "$tmp/head.html"
+    echo "md2pdf: mermaid not bundled, loading it from the CDN" >&2
+  fi
+else
+  : > "$tmp/head.html"
+fi
+
+# signature: bottom-right margin box of page 1 (never overlaps the content)
+if ((sign)); then
+  if [[ -z "$sign_text" ]]; then
+    sign_text="Compilé depuis du Markdown avec un template Pandoc customisé"
+    ((has_mermaid)) && sign_text+=" et mermaid${mermaid_ver:+ $mermaid_ver}"
+    sign_text+=" - CtxtArc"
+  fi
+  esc="$(LC_ALL=C.UTF-8 css_string "$sign_text")"
+  extra+=" @page :first {
+    @bottom-center { width: 18mm; }
+    @bottom-right { width: 82mm; content: \"$esc\"; font: 7.5pt -apple-system, \"Segoe UI\", \"Noto Sans\", Helvetica, Arial, sans-serif;
+                    color: #59636e; text-align: right; vertical-align: middle; } }"
+fi
+
+pandoc -f gfm -t html5 -s "$in" -o "$html" \
+  --template "$share/template.html" \
+  -H "$tmp/head.html" \
+  -V css="$(cat "$share/github-print.css"; echo "$extra")" -V js="$(cat "$share/fit.js")" \
+  -M pagetitle="$(basename "${in%.*}")"
+
+budget=5000; ((has_mermaid)) && budget=15000
+"$chrome" --headless --disable-gpu --no-sandbox --no-pdf-header-footer \
+  --run-all-compositor-stages-before-draw --virtual-time-budget=$budget \
+  --print-to-pdf="$out" "file://$html" 2>/dev/null
+[[ -s "$out" ]] || { echo "md2pdf: Chrome produced no PDF" >&2; exit 1; }
+echo "→ $out"

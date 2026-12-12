@@ -1,0 +1,2 @@
+# A && B || C is used on purpose (B never fails); quotes and backslashes are literal on purpose
+disable=SC2015,SC2016,SC1003

@@ -1,0 +1,30 @@
+# Maintainer: CtxtArc <54121021+CtxtArc@users.noreply.github.com>
+pkgname=md2pdf-ctxtarc
+_name=md2pdf
+pkgver=1.0.0
+_mermaidver=9.2.2
+pkgrel=1
+pkgdesc="GitHub-looking PDF from Markdown (pandoc + headless Chromium), with mermaid diagrams"
+arch=('any')
+url="https://github.com/CtxtArc/md2pdf"
+license=('MIT')
+depends=('bash' 'pandoc-cli')
+optdepends=('chromium: PDF rendering (or google-chrome, or set MD2PDF_CHROME)'
+            'google-chrome: PDF rendering'
+            'curl: md2pdf --update --check')
+provides=("$_name")
+conflicts=("$_name")
+source=("$_name-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
+        "mermaid-$_mermaidver.min.js::https://cdn.jsdelivr.net/npm/mermaid@$_mermaidver/dist/mermaid.min.js")
+noextract=("mermaid-$_mermaidver.min.js")
+sha256sums=('SKIP'   # run `updpkgsums` once v$pkgver is tagged
+            'a390147e03a43455ae22703bf06542a15746a0df5e4da0771f1bbe7a9ed34eb6')
+
+package() {
+  cd "$_name-$pkgver"
+  install -Dm644 "$srcdir/mermaid-$_mermaidver.min.js" share/md2pdf/vendor/mermaid.min.js
+  echo "$_mermaidver" > share/md2pdf/vendor/mermaid.version
+  make DESTDIR="$pkgdir" PREFIX=/usr install
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}
