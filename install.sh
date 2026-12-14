@@ -11,28 +11,37 @@
 #   --mermaid VERSION     mermaid version to bundle: X.Y.Z, "latest" or "default" (pinned in MERMAID_VERSION)
 #   --mermaid-file FILE   bundle this mermaid.min.js instead of downloading one
 #   --no-mermaid          don't bundle mermaid (it is then loaded from the CDN at build time)
+#   --katex VERSION       KaTeX version to bundle: X.Y.Z, "latest" or "default" (pinned in KATEX_VERSION)
+#   --katex-file FILE     bundle this KaTeX package (katex-X.Y.Z.tgz from npm) instead of downloading one
+#   --no-katex            don't bundle KaTeX (it is then loaded from the CDN at build time)
+#   --no-completions      don't install the bash/zsh/fish completions
 #   --uninstall           remove md2pdf from the prefix
 set -euo pipefail
 
 REPO="${MD2PDF_REPO:-CtxtArc/md2pdf}"
-prefix=""; ref=""; mermaid="default"; mermaid_file=""; uninstall=0
+prefix=""; ref=""; mermaid="default"; mermaid_file=""; katex="default"; katex_file=""; completions=1; uninstall=0
 
 die()  { echo "install.sh: $*" >&2; exit 1; }
 info() { echo "• $*"; }
 
 while (($#)); do
   case "$1" in
-    --prefix)        prefix="${2:?}"; shift ;;
-    --prefix=*)      prefix="${1#*=}" ;;
-    --ref)           ref="${2:?}"; shift ;;
-    --ref=*)         ref="${1#*=}" ;;
-    --mermaid)       mermaid="${2:?}"; shift ;;
-    --mermaid=*)     mermaid="${1#*=}" ;;
-    --mermaid-file)  mermaid_file="${2:?}"; shift ;;
-    --no-mermaid)    mermaid="none" ;;
-    --uninstall)     uninstall=1 ;;
-    -h|--help)       sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *)               die "unknown option $1 (see --help)" ;;
+    --prefix)          prefix="${2:?}"; shift ;;
+    --prefix=*)        prefix="${1#*=}" ;;
+    --ref)             ref="${2:?}"; shift ;;
+    --ref=*)           ref="${1#*=}" ;;
+    --mermaid)         mermaid="${2:?}"; shift ;;
+    --mermaid=*)       mermaid="${1#*=}" ;;
+    --mermaid-file)    mermaid_file="${2:?}"; shift ;;
+    --no-mermaid)      mermaid="none" ;;
+    --katex)           katex="${2:?}"; shift ;;
+    --katex=*)         katex="${1#*=}" ;;
+    --katex-file)      katex_file="${2:?}"; shift ;;
+    --no-katex)        katex="none" ;;
+    --no-completions)  completions=0 ;;
+    --uninstall)       uninstall=1 ;;
+    -h|--help)         sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *)                 die "unknown option $1 (see --help)" ;;
   esac
   shift
 done
@@ -42,11 +51,14 @@ if [[ -z "$prefix" ]]; then
 fi
 prefix="${prefix%/}"
 bindir="$prefix/bin"; share="$prefix/share/md2pdf"
+comp_bash="$prefix/share/bash-completion/completions/md2pdf"
+comp_zsh="$prefix/share/zsh/site-functions/_md2pdf"
+comp_fish="$prefix/share/fish/vendor_completions.d/md2pdf.fish"
 
 # ------------------------------------------------------------------ uninstall
 if ((uninstall)); then
   [[ -f "$share/.installed-by" ]] || die "no md2pdf installed by install.sh in $prefix"
-  rm -f "$bindir/md2pdf"
+  rm -f "$bindir/md2pdf" "$comp_bash" "$comp_zsh" "$comp_fish"
   rm -rf "$share"
   info "md2pdf removed from $prefix"
   exit 0
@@ -58,6 +70,11 @@ fetch() { # fetch URL FILE
   elif command -v wget >/dev/null; then wget -qO "$2" "$1"
   else die "curl or wget is required"; fi
 }
+fetch_text() { # fetch URL -> stdout, empty on failure
+  if command -v curl >/dev/null; then curl -fsSL "$1" 2>/dev/null || true
+  elif command -v wget >/dev/null; then wget -qO- "$1" 2>/dev/null || true; fi
+}
+npm_latest() { fetch_text "https://registry.npmjs.org/$1/latest" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1; }
 
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 
@@ -66,13 +83,12 @@ src=""
 self="${BASH_SOURCE[0]:-}"
 if [[ -z "$ref" && -n "$self" && -f "$self" ]]; then
   d="$(cd "$(dirname "$self")" && pwd)"
-  [[ -f "$d/share/md2pdf/fit.js" && -f "$d/bin/md2pdf" ]] && src="$d"
+  [[ -f "$d/share/md2pdf/page.js" && -f "$d/bin/md2pdf" ]] && src="$d"
 fi
 if [[ -z "$src" ]]; then
   need tar
   if [[ -z "$ref" ]]; then
-    tag="$( (curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/dev/null || true) \
-            | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
+    tag="$(fetch_text "https://api.github.com/repos/$REPO/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)"
     ref="${tag:-main}"
   fi
   info "downloading $REPO@$ref"
@@ -84,24 +100,18 @@ if [[ -z "$src" ]]; then
 fi
 version="$(cat "$src/VERSION")"
 
-# ------------------------------------------------------------------ mermaid
-case "$mermaid" in
-  default|"") mermaid="$(cat "$src/MERMAID_VERSION")" ;;
-esac
-keep_old=0
+# ------------------------------------------------------------------ mermaid (one .js file)
+[[ "$mermaid" == default ]] && mermaid="$(cat "$src/MERMAID_VERSION")"
+keep_mermaid=0
 if [[ -n "$mermaid_file" ]]; then
   [[ -f "$mermaid_file" ]] || die "$mermaid_file: no such file"
   cp "$mermaid_file" "$tmp/mermaid.min.js"
   mermaid="$(grep -oE '(name:"mermaid",version|=\{version):"[0-9]+\.[0-9]+\.[0-9]+"' "$tmp/mermaid.min.js" | head -1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)"
   [[ -n "$mermaid" ]] || mermaid="custom"
 elif [[ "$mermaid" != none ]]; then
-  if [[ "$mermaid" == latest ]]; then
-    mermaid="$( (curl -fsSL https://registry.npmjs.org/mermaid/latest 2>/dev/null || true) \
-                | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' | head -1)"
-    [[ -n "$mermaid" ]] || die "cannot find the latest mermaid version"
-  fi
+  if [[ "$mermaid" == latest ]]; then mermaid="$(npm_latest mermaid)"; [[ -n "$mermaid" ]] || die "cannot find the latest mermaid version"; fi
   if [[ -f "$share/vendor/mermaid.min.js" && "$(cat "$share/vendor/mermaid.version" 2>/dev/null)" == "$mermaid" ]]; then
-    keep_old=1
+    keep_mermaid=1
   else
     info "downloading mermaid $mermaid"
     fetch "https://cdn.jsdelivr.net/npm/mermaid@$mermaid/dist/mermaid.min.js" "$tmp/mermaid.min.js" \
@@ -111,31 +121,74 @@ elif [[ "$mermaid" != none ]]; then
   fi
 fi
 
+# ------------------------------------------------------------------ KaTeX (js, css and fonts, from the npm package)
+[[ "$katex" == default ]] && katex="$(cat "$src/KATEX_VERSION")"
+keep_katex=0
+if [[ -n "$katex_file" || "$katex" != none ]]; then
+  if [[ -z "$katex_file" && "$katex" == latest ]]; then katex="$(npm_latest katex)"; [[ -n "$katex" ]] || die "cannot find the latest KaTeX version"; fi
+  if [[ -z "$katex_file" && -f "$share/vendor/katex/katex.min.js" && "$(cat "$share/vendor/katex/version" 2>/dev/null)" == "$katex" ]]; then
+    keep_katex=1
+  else
+    need tar
+    if [[ -n "$katex_file" ]]; then
+      [[ -f "$katex_file" ]] || die "$katex_file: no such file"
+      cp "$katex_file" "$tmp/katex.tgz"
+    else
+      info "downloading KaTeX $katex"
+      fetch "https://registry.npmjs.org/katex/-/katex-$katex.tgz" "$tmp/katex.tgz" \
+        || die "cannot download KaTeX $katex (use --katex-file or --no-katex)"
+    fi
+    mkdir -p "$tmp/katex" && tar xzf "$tmp/katex.tgz" -C "$tmp/katex" || die "not a KaTeX package"
+    [[ -f "$tmp/katex/package/dist/katex.min.js" ]] || die "not a KaTeX package (no dist/katex.min.js)"
+    katex="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$tmp/katex/package/package.json" | head -1)"
+  fi
+fi
+
 # ------------------------------------------------------------------ install
 info "installing md2pdf $version into $prefix"
-mkdir -p "$bindir" "$share/vendor"
-if ((keep_old)); then cp "$share/vendor/mermaid.min.js" "$tmp/mermaid.min.js"; fi
-find "$share" -mindepth 1 -maxdepth 1 ! -name vendor -exec rm -rf {} +
-rm -f "$share/vendor/"*
-for f in "$src/share/md2pdf/"*; do [[ -f "$f" ]] && install -m 644 "$f" "$share/"; done
-install -m 644 "$src/VERSION" "$share/VERSION"
-install -m 644 "$src/MERMAID_VERSION" "$share/MERMAID_VERSION"
+mkdir -p "$bindir" "$share"
+# keep the bundled libraries when their version doesn't change, replace everything else
+((keep_mermaid)) && cp "$share/vendor/mermaid.min.js" "$tmp/mermaid.min.js"
+((keep_katex)) && cp -R "$share/vendor/katex" "$tmp/katex-keep"
+rm -rf "${share:?}"/* "$share/.installed-by"
+cp -R "$src/share/md2pdf/." "$share/"
+rm -rf "$share/vendor"; mkdir -p "$share/vendor"
+for f in VERSION MERMAID_VERSION KATEX_VERSION; do install -m 644 "$src/$f" "$share/$f"; done
 if [[ "$mermaid" != none ]]; then
   install -m 644 "$tmp/mermaid.min.js" "$share/vendor/mermaid.min.js"
   echo "$mermaid" > "$share/vendor/mermaid.version"
 fi
+if ((keep_katex)); then
+  cp -R "$tmp/katex-keep" "$share/vendor/katex"
+elif [[ -d "$tmp/katex/package/dist" ]]; then
+  mkdir -p "$share/vendor/katex/fonts"
+  install -m 644 "$tmp/katex/package/dist/katex.min.js" "$tmp/katex/package/dist/katex.min.css" "$share/vendor/katex/"
+  install -m 644 "$tmp/katex/package/dist/fonts/"*.woff2 "$share/vendor/katex/fonts/"
+  echo "$katex" > "$share/vendor/katex/version"
+fi
+find "$share" -type d -exec chmod 755 {} + ; find "$share" -type f -exec chmod 644 {} +
 echo "install.sh $(date -u +%Y-%m-%dT%H:%MZ)" > "$share/.installed-by"
 # the script finds its data in ../share/md2pdf relative to itself
 install -m 755 "$src/bin/md2pdf" "$bindir/md2pdf"
+if ((completions)); then
+  install -Dm644 "$src/share/md2pdf/completions/md2pdf.bash" "$comp_bash"
+  install -Dm644 "$src/share/md2pdf/completions/_md2pdf" "$comp_zsh"
+  install -Dm644 "$src/share/md2pdf/completions/md2pdf.fish" "$comp_fish"
+fi
 
-info "md2pdf $version installed${mermaid:+ (mermaid ${mermaid/none/not bundled})}"
+libs="mermaid ${mermaid/none/not bundled}, KaTeX ${katex/none/not bundled}"
+info "md2pdf $version installed ($libs)"
 
 # ------------------------------------------------------------------ checks
 command -v pandoc >/dev/null || echo "  ! pandoc not found — Arch: pacman -S pandoc-cli · Debian/Ubuntu: apt install pandoc"
 command -v chromium >/dev/null || command -v google-chrome-stable >/dev/null || command -v google-chrome >/dev/null \
   || command -v chromium-browser >/dev/null || echo "  ! Chromium/Chrome not found — Arch: pacman -S chromium"
+command -v pdfinfo >/dev/null || echo "  · optional: poppler (pdfinfo) for page numbers in tables of contents"
 case ":$PATH:" in
   *":$bindir:"*) ;;
   *) echo "  ! $bindir is not in your PATH — add: export PATH=\"$bindir:\$PATH\"" ;;
 esac
+if ((completions)) && [[ "$prefix" == "$HOME"* ]] && [[ "${SHELL:-}" == */zsh ]]; then
+  echo "  · zsh completion: add  fpath=($prefix/share/zsh/site-functions \$fpath)  before compinit in ~/.zshrc"
+fi
 echo "  run 'md2pdf --doctor' to check, 'md2pdf --update' to update"

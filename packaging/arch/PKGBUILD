@@ -1,29 +1,39 @@
 # Maintainer: CtxtArc <54121021+CtxtArc@users.noreply.github.com>
 pkgname=md2pdf-ctxtarc
 _name=md2pdf
-pkgver=1.0.0
+pkgver=1.1.0
 _mermaidver=9.2.2
+_katexver=0.19.1
 pkgrel=1
-pkgdesc="GitHub-looking PDF from Markdown (pandoc + headless Chromium), with mermaid diagrams"
+pkgdesc="GitHub-looking PDFs from Markdown (pandoc + headless Chromium): themes, mermaid, math, cover pages, TOC"
 arch=('any')
 url="https://github.com/CtxtArc/md2pdf"
 license=('MIT')
 depends=('bash' 'pandoc-cli')
 optdepends=('chromium: PDF rendering (or google-chrome, or set MD2PDF_CHROME)'
             'google-chrome: PDF rendering'
+            'poppler: page numbers in tables of contents'
+            'inotify-tools: instant rebuilds with --watch'
             'curl: md2pdf --update --check')
 provides=("$_name")
 conflicts=("$_name")
 source=("$_name-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz"
-        "mermaid-$_mermaidver.min.js::https://cdn.jsdelivr.net/npm/mermaid@$_mermaidver/dist/mermaid.min.js")
-noextract=("mermaid-$_mermaidver.min.js")
+        "mermaid-$_mermaidver.min.js::https://cdn.jsdelivr.net/npm/mermaid@$_mermaidver/dist/mermaid.min.js"
+        "katex-$_katexver.tgz::https://registry.npmjs.org/katex/-/katex-$_katexver.tgz")
+noextract=("mermaid-$_mermaidver.min.js" "katex-$_katexver.tgz")
 sha256sums=('SKIP'   # run `updpkgsums` once v$pkgver is tagged
-            'a390147e03a43455ae22703bf06542a15746a0df5e4da0771f1bbe7a9ed34eb6')
+            'a390147e03a43455ae22703bf06542a15746a0df5e4da0771f1bbe7a9ed34eb6'
+            '24da5a599eb2fcede2e270b99a6ff48bca816beecc95feeb84e8cccbd1bb34fd')
 
 package() {
   cd "$_name-$pkgver"
   install -Dm644 "$srcdir/mermaid-$_mermaidver.min.js" share/md2pdf/vendor/mermaid.min.js
   echo "$_mermaidver" > share/md2pdf/vendor/mermaid.version
+  mkdir -p "$srcdir/katex" share/md2pdf/vendor/katex/fonts
+  tar xzf "$srcdir/katex-$_katexver.tgz" -C "$srcdir/katex"
+  install -m644 "$srcdir"/katex/package/dist/katex.min.{js,css} share/md2pdf/vendor/katex/
+  install -m644 "$srcdir"/katex/package/dist/fonts/*.woff2 share/md2pdf/vendor/katex/fonts/
+  echo "$_katexver" > share/md2pdf/vendor/katex/version
   make DESTDIR="$pkgdir" PREFIX=/usr install
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"

@@ -1,20 +1,31 @@
 # md2pdf
 
-**GitHub-looking PDFs from Markdown**: pandoc + headless Chromium, with mermaid diagrams, automatic landscape pages for wide content and a few page-layout markers that stay invisible on GitHub.
+**Good-looking PDFs from Markdown**: pandoc + headless Chromium, with themes, mermaid diagrams, LaTeX math, a cover page and a table of contents with page numbers. The input stays plain GitHub-flavoured Markdown that also reads well on GitHub.
 
-![Two pages compiled from examples/demo.md](docs/preview.png)
+![The showcase document in the five built-in themes](docs/preview.png)
 
 ```bash
-md2pdf README.md               # → README.pdf
-md2pdf --sign report.md out.pdf
+md2pdf README.md                                  # → README.pdf, GitHub look
+md2pdf -t academic --toc paper.md                 # LaTeX-like article with a table of contents
+md2pdf -t report notes/*.md -o report.pdf         # several files, cover page, numbered chapters
+md2pdf --watch draft.md --open                    # rebuild on every save
 ```
 
 ## Features
 
-- **GitHub look**: light GitHub theme, A4, page numbers, print-friendly code blocks and tables.
-- **Mermaid**: ```` ```mermaid ```` blocks are rendered as vector diagrams. mermaid is bundled at install time, so compiling works offline.
-- **Fit to page**: each diagram is scaled to fit on one page; diagrams, tables and images too wide for portrait go on a landscape page by themselves.
-- **Layout markers**: HTML comments, invisible on GitHub:
+- **5 themes**: `github` (default), `github-dark`, `academic`, `minimal`, `report`, plus your own (see [Themes](#themes)).
+- **Mermaid**: ```` ```mermaid ```` blocks become vector diagrams.
+- **Math**: `$…$` and `$$…$$` (LaTeX), and GitHub's ```` ```math ```` blocks, rendered with KaTeX.
+- **Code highlighting** in each theme's colors.
+- **GitHub alerts**: `> [!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`.
+- **Cover page and title block** from the front matter: title, subtitle, author(s), organization, date, abstract, logo.
+- **Table of contents** with real page numbers, and **PDF bookmarks**.
+- **Numbered sections**, figure captions from the image's alt text, footnotes, task lists.
+- **Header and footer** text with `{title}`, `{author}`, `{date}`, `{page}`, `{pages}`.
+- **Paper sizes** and margins, portrait or landscape.
+- **Several input files** merged into one PDF, each starting on a new page. Relative image paths keep working.
+- **Fit to page**: each diagram is scaled to fit on one page; diagrams, tables and images too wide for portrait go on a landscape page.
+- **Layout markers**, as HTML comments that stay invisible on GitHub:
 
   | Marker | Effect |
   |---|---|
@@ -22,18 +33,16 @@ md2pdf --sign report.md out.pdf
   | `<!-- keep -->` … `<!-- /keep -->` | keep the content on one page |
   | `<!-- landscape -->` … `<!-- /landscape -->` | put the content on landscape pages |
 
-- **Signature**: `--sign` writes a colophon line in the bottom margin of page 1 (it can't overlap the text). The default text names the mermaid version actually used; `--sign-text` sets your own.
-- **Broken diagrams** show up as a red block with their source, not as a crash.
+- **Watch mode**, **shell completion** (bash, zsh, fish), French/German/Spanish/Italian labels.
+- **Offline**: mermaid and KaTeX are bundled at install time.
 
 ## Install
 
-Dependencies: `bash`, `pandoc` (≥ 2.x) and Chromium or Google Chrome. `curl` or `wget` for the installer.
+Dependencies: `bash` ≥ 4.3, `pandoc` ≥ 3, Chromium or Google Chrome. Optional: `poppler` (page numbers in the table of contents), `inotify-tools` (instant `--watch`).
 
 ```bash
-# Arch
-sudo pacman -S pandoc-cli chromium
-# Debian / Ubuntu
-sudo apt install pandoc chromium
+sudo pacman -S --needed pandoc-cli chromium poppler inotify-tools     # Arch
+sudo apt install pandoc chromium poppler-utils inotify-tools          # Debian / Ubuntu
 ```
 
 Then:
@@ -42,90 +51,157 @@ Then:
 curl -fsSL https://raw.githubusercontent.com/CtxtArc/md2pdf/main/install.sh | bash
 ```
 
-This installs `md2pdf` into `~/.local/bin` (or `/usr/local` as root) and its data into `~/.local/share/md2pdf`. Make sure `~/.local/bin` is in your `PATH`; the installer tells you if it isn't.
+This installs `md2pdf` into `~/.local/bin` (or `/usr/local` as root), its data into `~/.local/share/md2pdf`, and the shell completions. `md2pdf --doctor` checks everything.
 
-From a clone:
-
-```bash
-git clone https://github.com/CtxtArc/md2pdf && cd md2pdf
-./install.sh                       # same options as below
-```
+From a clone: `./install.sh`, with the same options:
 
 | Installer option | |
 |---|---|
 | `--prefix DIR` | install under `DIR/bin` and `DIR/share/md2pdf` |
 | `--ref REF` | tag or branch to install (default: latest release, else `main`) |
-| `--mermaid VERSION` | mermaid to bundle: `X.Y.Z`, `latest` or `default` (the version pinned in [`MERMAID_VERSION`](MERMAID_VERSION)) |
-| `--mermaid-file FILE` | bundle a `mermaid.min.js` you already have (offline installs) |
-| `--no-mermaid` | don't bundle mermaid; it is then loaded from the CDN when a document needs it |
+| `--mermaid VERSION` | mermaid to bundle: `X.Y.Z`, `latest` or `default` (pinned in [`MERMAID_VERSION`](MERMAID_VERSION)) |
+| `--katex VERSION` | KaTeX to bundle: `X.Y.Z`, `latest` or `default` (pinned in [`KATEX_VERSION`](KATEX_VERSION)) |
+| `--mermaid-file FILE`, `--katex-file FILE` | bundle files you already have (offline installs; KaTeX as its npm `.tgz`) |
+| `--no-mermaid`, `--no-katex` | don't bundle them; they're loaded from the CDN when a document needs them |
+| `--no-completions` | skip the shell completions |
 | `--uninstall` | remove md2pdf from the prefix |
 
-### Arch Linux package
+zsh users installing into `~/.local`: add `fpath=(~/.local/share/zsh/site-functions $fpath)` before `compinit`.
 
-A PKGBUILD is in [`packaging/arch`](packaging/arch):
+**Arch package**: [`packaging/arch/PKGBUILD`](packaging/arch/PKGBUILD) → `cd packaging/arch && updpkgsums && makepkg -si`.
 
-```bash
-cd packaging/arch && updpkgsums && makepkg -si
-```
-
-### Update
-
-```bash
-md2pdf --update --check    # is there a newer version?
-md2pdf --update            # install it (keeps your mermaid version)
-```
-
-`--update` only manages installs made by `install.sh`. For a package-manager install, update through the package manager; for a git checkout, use `git pull`.
+**Update**: `md2pdf --update --check`, then `md2pdf --update`. It keeps your mermaid and KaTeX versions, and only manages installs made by `install.sh`. Update a package through its package manager, and a clone with `git pull`.
 
 ## Usage
 
 ```
-md2pdf [options] FILE.md [OUT.pdf]
+md2pdf [options] FILE.md... [-o OUT.pdf]
 
-  --chapters           start every "## " section on a new page
-  --sign               add the colophon line at the bottom of page 1, signed CtxtArc
-  --sign-text "TEXT"   same, with your own text (implies --sign)
-  --doctor             check dependencies and installation
-  --update [--check]   update md2pdf
-  -V, --version        print the version
+look        -t, --theme NAME|FILE.css   --list-themes   --paper SIZE   --landscape
+            --margin "T R B L"   --lang CODE
+structure   --toc / --no-toc   --toc-depth N   --cover / --no-cover   -N, --number-sections
+            --chapters   --header "TEXT"   --footer "TEXT"   --no-page-numbers
+            --sign   --sign-text "TEXT"   --no-outline   --no-highlight
+output      -o, --output FILE   -w, --watch   --open   --config FILE   --no-config
+maintenance --doctor   --update [--check]   -V, --version   -h, --help
 ```
 
-Relative image paths are resolved from the Markdown file's folder.
+- `--paper`: `A3`, `A4`, `A5`, `B5`, `Letter`, `Legal` or `WIDTHxHEIGHT` in mm (`180x250`).
+- `--margin`: CSS order, mm by default: `20`, `15 13`, `15mm 13mm 16mm 13mm`, `2cm`.
+- `--header` / `--footer`: one text is centered; `"left | center | right"` uses the three positions. The default footer is `{page} / {pages}`.
+- `--sign`: colophon line in the bottom margin of page 1, signed CtxtArc (`--sign-text` for your own text).
+- `md2pdf IN.md OUT.pdf`, the v1 syntax, still works.
 
-| Environment | |
-|---|---|
-| `MD2PDF_CHROME` | Chromium/Chrome binary to use |
-| `MD2PDF_KEEP_HTML=1` | keep the intermediate `.print.html` next to the input, to debug the layout in a browser |
+### Front matter
 
-### Mermaid versions
-
-The pinned default is **mermaid 9.2.2**, the lightest bundle (1 MB). The renderer has been tested with 9.2.2, 11.x and 12.x:
-
-```bash
-./install.sh --mermaid latest      # md2pdf --update then keeps that version
+```yaml
+---
+title: Rapport d'étude
+subtitle: DNS resolution, step by step
+author: [Jane Doe, CtxtArc]     # one or several
+organization: Grenoble INP Esisar
+date: today                           # written out in the document's language
+lang: fr
+abstract: |
+  A paragraph of **Markdown**.
+logo: img/logo.png
+md2pdf:                               # any setting from the next section
+  theme: academic
+  toc: true
+  toc-depth: 2
+---
 ```
 
-Newer mermaid versions understand more syntax (for example, mermaid 9 doesn't accept `→` in flowchart labels) and produce bigger PDFs.
+Without a front-matter `title`, a single `# Heading` at the top of the document becomes the title when a cover, a table of contents or numbered sections are on.
+
+### Settings
+
+Each setting can be set in four places. Lowest priority first:
+
+1. the theme's defaults
+2. `~/.config/md2pdf/config` (or `--config FILE`)
+3. the document's `md2pdf:` front-matter block
+4. the command line
+
+| Setting | Values | Default |
+|---|---|---|
+| `theme` | theme name or `.css` file | `github` |
+| `paper`, `orientation`, `margin` | see above; `portrait` / `landscape` | `A4`, `portrait`, `14 13 16 13` |
+| `lang` | `en`, `fr`, `de`, `es`, `it`, … | front matter `lang`, else `$LANG` |
+| `toc`, `toc_depth`, `toc_title` | yes/no, 1–6, text | `no`, `3`, by language |
+| `cover`, `number_sections`, `chapters` | yes/no | `no` (themes may change it) |
+| `header`, `footer` | text with `{…}` fields | none, `{page} / {pages}` |
+| `sign`, `sign_text` | yes/no, text | `no` |
+| `outline`, `highlight` | yes/no | `yes` |
+| `mermaid_theme` | `default`, `neutral`, `dark`, `forest`, `base` | from the theme |
+
+Example `~/.config/md2pdf/config`:
+
+```ini
+# my defaults
+theme  = academic
+paper  = A4
+lang   = fr
+footer = {author} | | {page} / {pages}
+```
+
+## Themes
+
+`md2pdf --list-themes` shows what's available:
+
+| Theme | Look | Defaults |
+|---|---|---|
+| `github` | GitHub's light theme | |
+| `github-dark` | GitHub's dark theme, for reading on screen | dark mermaid diagrams |
+| `academic` | LaTeX-like article: serif, justified, booktabs tables, numbered figures | numbered sections, wider margins |
+| `minimal` | modern sans-serif, accent color, no borders | page number bottom right |
+| `report` | business report: cover page, navy and orange, chapters on new pages | cover, TOC, numbered sections, header and footer |
+
+`academic` looks best with Latin Modern (Arch: `otf-latin-modern`, `otf-latinmodern-math`); it falls back to other serif fonts. `minimal` prefers Inter, and `report` prefers Source Sans 3; both fall back to common sans-serif fonts.
+
+### Your own theme
+
+A theme is one CSS file in `~/.config/md2pdf/themes/`: `NAME.css` or `NAME/theme.css`. It starts with a header comment that sets its defaults, and it can extend another theme:
+
+```css
+/* md2pdf-theme
+   description: my report, in burgundy
+   extends: report
+   cover: no
+   footer: {title} | | {page}
+*/
+:root { --navy: #5b1240; --accent: #c9a227; }
+```
+
+Header keys: `description`, `extends`, and any setting from the table above. A user theme with a built-in name replaces the built-in one. You can also pass any CSS file directly: `md2pdf -t ./my.css doc.md`.
+
+The built-in themes in [`share/md2pdf/themes`](share/md2pdf/themes) show what to style. Useful hooks:
+
+- `.markdown-body`: the document
+- `.title-block` (`.with-cover .title-block` for the cover page) and `#TOC`
+- `.markdown-alert-*`, `figure` / `figcaption`, `.header-section-number`
+- the `--hl-*` variables for code colors
+- `@page` rules for the header and footer font
 
 ## How it works
 
-1. **pandoc** turns the GitHub-flavoured Markdown into one standalone HTML page, using [`template.html`](share/md2pdf/template.html) and the print CSS [`github-print.css`](share/md2pdf/github-print.css), with mermaid inlined when the document uses it.
-2. **[`fit.js`](share/md2pdf/fit.js)** runs in the page: it renders the mermaid blocks, applies the layout markers, then scales or moves to landscape anything that doesn't fit.
-3. **Headless Chromium** prints the page to PDF. Page numbers and the signature are CSS `@page` margin boxes.
+1. **pandoc** reads the front matter with a small Lua writer ([`meta.lua`](share/md2pdf/meta.lua)), then turns the Markdown into one HTML page with [`template.html`](share/md2pdf/template.html), [`base.css`](share/md2pdf/base.css) and the theme.
+2. **[`page.js`](share/md2pdf/page.js)** runs in the page: it converts alerts and figures, renders math and diagrams, applies the layout markers, and scales or rotates whatever doesn't fit.
+3. **Headless Chromium** prints the page to PDF. With a table of contents, it prints twice: the first PDF gives the page of every heading (its named destinations, read with `pdfinfo -dests`), the second one has the numbers.
 
 ## Development
 
 ```bash
-make mermaid      # bundle mermaid in the checkout (gitignored), so bin/md2pdf runs from the repo
-make test         # smoke tests (needs pdftotext/pdfinfo from poppler)
+make vendor       # bundle mermaid and KaTeX in the checkout (gitignored), so bin/md2pdf works from the repo
+make test         # tests (needs poppler)
 make lint         # shellcheck
-make demo         # examples/demo.pdf
+make showcase     # examples/showcase-<theme>.pdf for every theme
 ```
 
-The repository uses the same layout as an install (`bin/`, `share/md2pdf/`), so `bin/md2pdf` runs from a clone without installing.
+The repository uses the same layout as an install (`bin/`, `share/md2pdf/`), so `bin/md2pdf` runs from a clone. `MD2PDF_KEEP_HTML=1` keeps the intermediate HTML next to the input, so you can debug a layout in a browser.
 
-To release: bump [`VERSION`](VERSION) and `pkgver` in the PKGBUILD, add a [`CHANGELOG.md`](CHANGELOG.md) entry, then `git tag vX.Y.Z && git push --tags`. The release workflow publishes the GitHub release that `md2pdf --update` looks for.
+To release: bump [`VERSION`](VERSION) and `pkgver` in the PKGBUILD, add a [`CHANGELOG.md`](CHANGELOG.md) entry, then `git tag vX.Y.Z && git push --tags`.
 
 ## License
 
-[MIT](LICENSE) © CtxtArc. mermaid is MIT-licensed and downloaded at install time; it isn't stored in this repository.
+[MIT](LICENSE) © CtxtArc. mermaid and KaTeX are MIT-licensed and downloaded at install time; they aren't stored in this repository.

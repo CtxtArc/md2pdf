@@ -1,0 +1,85 @@
+/* md2pdf-theme
+   description: Business report: cover page, contents, numbered chapters, colored headers
+   mermaid-theme: default
+   cover: yes
+   toc: yes
+   number_sections: yes
+   margin: 22 18 20 18
+   header: | | {title}
+   footer: {author} | | {page} / {pages}
+*/
+:root {
+  --fg: #22272e; --muted: #5f6b7a; --bg: #fff; --navy: #12355b; --accent: #e07a1f; --soft: #f2f5f9; --line: #d5dde6;
+  --hl-keyword: #12355b; --hl-type: #8a3ffc; --hl-function: #0b6e99; --hl-string: #b5471b;
+  --hl-number: #a15c00; --hl-comment: #6b7785; --hl-operator: #22272e; --hl-attribute: #0b6e99;
+  --hl-variable: #8a3ffc; --hl-error: #c62828; --hl-other: #0b6e99;
+  --alert-note: #1f6feb; --alert-tip: #1a7f37; --alert-important: #12355b; --alert-warning: #e07a1f; --alert-caution: #c62828;
+  --sans: "Source Sans 3", "Fira Sans", "Segoe UI", Roboto, "Noto Sans", Helvetica, Arial, sans-serif;
+}
+@page {
+  @top-right { font: 8.5pt "Source Sans 3", "Fira Sans", "Segoe UI", Roboto, Helvetica, sans-serif; color: #5f6b7a; border-bottom: .6pt solid #d5dde6; vertical-align: bottom; padding-bottom: 2mm; }
+  @top-left { font: 8.5pt "Source Sans 3", "Fira Sans", "Segoe UI", Roboto, Helvetica, sans-serif; color: #5f6b7a; }
+  @bottom-left { font: 8.5pt "Source Sans 3", "Fira Sans", "Segoe UI", Roboto, Helvetica, sans-serif; color: #5f6b7a; }
+  @bottom-center { font: 8.5pt "Source Sans 3", "Fira Sans", "Segoe UI", Roboto, Helvetica, sans-serif; color: #5f6b7a; }
+  @bottom-right { font: 600 9pt "Source Sans 3", "Fira Sans", "Segoe UI", Roboto, Helvetica, sans-serif; color: #12355b; }
+}
+
+.markdown-body { color: var(--fg); background: var(--bg); font-family: var(--sans); font-size: 17px; line-height: 1.6; }
+.markdown-body a { color: #0b6e99; text-decoration: none; }
+
+/* chapters */
+.markdown-body h1 { break-before: page; font-size: 2em; font-weight: 700; color: var(--navy); margin: 0 0 1em; padding-bottom: .35em;
+  border-bottom: 3px solid var(--accent); line-height: 1.2; }
+.markdown-body #TOC + h1, .markdown-body .title-block + h1 { break-before: auto; }
+.markdown-body h2 { font-size: 1.4em; font-weight: 700; color: var(--navy); margin: 1.6em 0 .6em; line-height: 1.25; }
+.markdown-body h3 { font-size: 1.15em; font-weight: 700; color: #2f4a68; margin: 1.3em 0 .45em; }
+.markdown-body h4 { font-size: 1em; font-weight: 700; margin: 1.2em 0 .4em; }
+.markdown-body .header-section-number { color: var(--accent); margin-right: .6em; }
+
+.markdown-body p, .markdown-body ul, .markdown-body ol, .markdown-body table, .markdown-body blockquote,
+.markdown-body div.sourceCode, .markdown-body figure { margin: 0 0 1em; }
+.markdown-body ul, .markdown-body ol { padding-left: 1.6em; }
+.markdown-body li { margin: .25em 0; }
+.markdown-body li::marker { color: var(--accent); }
+.markdown-body hr { border: 0; height: 2px; background: var(--line); margin: 2em 0; }
+.markdown-body blockquote { margin-left: 0; padding: .6em 1em; background: var(--soft); border-left: 4px solid var(--navy); color: #3d4a5a; }
+.markdown-body code { font-family: "Source Code Pro", "Fira Mono", "DejaVu Sans Mono", ui-monospace, monospace; font-size: .85em;
+  background: var(--soft); padding: .12em .35em; border-radius: 3px; }
+.markdown-body pre { background: var(--soft); border-left: 4px solid var(--navy); padding: .9em 1.1em; white-space: pre-wrap; margin: 0; }
+.markdown-body pre code { background: none; padding: 0; font-size: .82em; line-height: 1.5; }
+.markdown-body table { border-collapse: collapse; font-size: .93em; min-width: 60%; }
+.markdown-body th { background: var(--navy); color: #fff; text-align: left; padding: .5em .9em; font-weight: 600; }
+.markdown-body td { padding: .45em .9em; border-bottom: 1px solid var(--line); }
+.markdown-body tbody tr:nth-child(2n) { background: var(--soft); }
+.markdown-body img { max-width: 100%; }
+.markdown-body { counter-reset: figure; }
+.markdown-body figure { counter-increment: figure; }
+.markdown-body figcaption { font-size: .88em; color: var(--muted); margin-top: .5em; }
+.markdown-body figcaption::before { content: "Figure " counter(figure) " — "; font-weight: 700; color: var(--navy); }
+.markdown-body .markdown-alert { background: var(--soft); border-left-width: 4px; }
+.markdown-body input[type="checkbox"] { accent-color: var(--navy); margin: 0 .45em 0 -1.4em; vertical-align: middle; }
+.markdown-body li:has(> input[type="checkbox"]) { list-style: none; }
+.footnotes { font-size: .88em; color: var(--muted); }
+
+/* title block (and cover page) */
+.title-block .title { font-size: 2.6em; font-weight: 700; color: var(--navy); line-height: 1.12; }
+.title-block .subtitle { font-size: 1.35em; color: var(--muted); margin-top: .5em; }
+.title-block .authors { margin-top: 1.5em; font-weight: 600; }
+.title-block .organization, .title-block .date { color: var(--muted); }
+.title-block .abstract { margin-top: 2em; padding: 1em 1.2em; background: var(--soft); border-left: 4px solid var(--accent); }
+.title-block .abstract-title { font-weight: 700; color: var(--navy); margin-bottom: .3em; text-transform: uppercase; font-size: .8em; letter-spacing: .08em; }
+.with-cover .title-block { justify-content: flex-start; padding: 26% 0 0 2.2em; border-left: 12px solid var(--navy); box-sizing: border-box; position: relative; }
+.with-cover .title-block::before { content: ""; position: absolute; left: -12px; top: 0; width: 12px; height: 22%; background: var(--accent); }
+.with-cover .title-block .title { font-size: 3.4em; }
+.with-cover .title-block .subtitle { font-size: 1.5em; }
+.with-cover .title-block .authors { margin-top: 3em; font-size: 1.15em; }
+.with-cover .title-block .date { margin-top: auto; padding-top: 1em; border-top: 1px solid var(--line); font-weight: 600; color: var(--navy); }
+.with-cover .title-block .abstract { margin-top: 2.5em; margin-right: 1em; }
+.with-cover .title-block .logo { margin-bottom: 2.5em; }
+
+/* table of contents */
+.toc-title { font-size: 2em; font-weight: 700; color: var(--navy); margin: 0 0 1em; padding-bottom: .35em; border-bottom: 3px solid var(--accent); }
+#TOC > ul > li { font-weight: 700; color: var(--navy); margin-top: .9em; }
+#TOC > ul > li li { font-weight: 400; color: var(--fg); }
+#TOC .header-section-number { color: var(--accent); }
+.katex { color: var(--fg); }

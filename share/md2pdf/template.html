@@ -1,21 +1,48 @@
 <!DOCTYPE html>
-<html lang="$if(lang)$$lang$$else$fr$endif$">
+<html lang="$lang$">
 <head>
 <meta charset="utf-8">
 <title>$if(title)$$title$$else$$pagetitle$$endif$</title>
-<style>
-$css$
-</style>
+$if(author)$<meta name="author" content="$for(author)$$author$$sep$, $endfor$">
+$endif$
 $for(header-includes)$
 $header-includes$
 $endfor$
+<script>window.MD2PDF = $md2pdf-config$; window.MD2PDF_TOC = null;</script>
 </head>
-<body>
+<body class="$body-class$">
 <article class="markdown-body">
+$if(title)$
+<header class="title-block">
+$if(logo)$<img class="logo" src="$logo$" alt="">
+$endif$
+<h1 class="title">$title$</h1>
+$if(subtitle)$<p class="subtitle">$subtitle$</p>
+$endif$
+$if(author)$<div class="authors">
+$for(author)$<p class="author">$author$</p>
+$endfor$</div>
+$endif$
+$if(organization)$<p class="organization">$organization$</p>
+$endif$
+$if(date)$<p class="date">$date$</p>
+$endif$
+$if(abstract)$<div class="abstract"><p class="abstract-title">$abstract-title$</p>
+$abstract$
+</div>
+$endif$
+</header>
+$endif$
+$if(toc)$
+<nav id="TOC" role="doc-toc">
+<h2 class="toc-title">$toc-title$</h2>
+$table-of-contents$
+</nav>
+$endif$
 $body$
 </article>
-<script>
-$js$
-</script>
+$for(include-after)$
+$include-after$
+$endfor$
 </body>
 </html>
