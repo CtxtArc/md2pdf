@@ -1,0 +1,44 @@
+#compdef md2pdf
+# zsh completion for md2pdf
+
+_md2pdf_themes() {
+  local -a themes
+  themes=(${(f)"$(md2pdf --list-themes 2>/dev/null)"})
+  _describe 'theme' themes
+}
+
+_arguments -s \
+  '(-t --theme)'{-t,--theme}'[theme name or CSS file]:theme:_md2pdf_themes' \
+  '--list-themes[list the available themes]' \
+  '--paper[paper size]:size:(A3 A4 A5 B5 Letter Legal)' \
+  '(--portrait)--landscape[landscape pages]' \
+  '(--landscape)--portrait[portrait pages]' \
+  '--margin[page margins, CSS order]:margins:' \
+  '--lang[document language]:lang:(en fr de es it)' \
+  '(--no-toc)--toc[table of contents]' \
+  '(--toc)--no-toc[no table of contents]' \
+  '--toc-depth[levels in the table of contents]:depth:(1 2 3 4 5 6)' \
+  '(--no-cover)--cover[title page from the front matter]' \
+  '(--cover)--no-cover[no title page]' \
+  '(-N --number-sections --no-number-sections)'{-N,--number-sections}'[number the headings]' \
+  '(-N --number-sections)--no-number-sections[no heading numbers]' \
+  '--chapters[every ## section on a new page]' \
+  '--header[page header: left | center | right]:text:' \
+  '--footer[page footer: left | center | right]:text:' \
+  '--no-page-numbers[empty footer]' \
+  '(--no-sign)--sign[colophon line on page 1]' \
+  '(--sign)--no-sign[no colophon line]' \
+  '--sign-text[colophon text]:text:' \
+  '--no-outline[no PDF bookmarks]' \
+  '--no-highlight[no syntax highlighting]' \
+  '(-o --output)'{-o,--output}'[output PDF]:pdf:_files -g "*.pdf"' \
+  '(-w --watch)'{-w,--watch}'[rebuild on every change]' \
+  '--open[open the PDF after building]' \
+  '--config[config file]:file:_files' \
+  '--no-config[ignore the config file]' \
+  '--doctor[check dependencies]' \
+  '--update[update md2pdf]' \
+  '--check[with --update: only check]' \
+  '(-V --version)'{-V,--version}'[print the version]' \
+  '(-h --help)'{-h,--help}'[help]' \
+  '*:markdown file:_files -g "*.(md|markdown)"'

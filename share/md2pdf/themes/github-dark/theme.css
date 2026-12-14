@@ -1,0 +1,20 @@
+/* md2pdf-theme
+   description: GitHub's dark theme (for reading on screen)
+   extends: github
+   mermaid-theme: dark
+*/
+:root {
+  --fg: #e6edf3; --muted: #9198a1; --bg: #0d1117; --border: #3d444d; --border-soft: #3d444db3;
+  --code-bg: #151b23; --inline-code-bg: #656c7633; --link: #4493f8;
+  --hl-keyword: #ff7b72; --hl-type: #ffa657; --hl-function: #d2a8ff; --hl-string: #a5d6ff;
+  --hl-number: #79c0ff; --hl-comment: #9198a1; --hl-operator: #e6edf3; --hl-attribute: #79c0ff;
+  --hl-variable: #ffa657; --hl-error: #ff7b72; --hl-other: #7ee787;
+  --alert-note: #4493f8; --alert-tip: #3fb950; --alert-important: #ab7df8; --alert-warning: #d29922; --alert-caution: #f85149;
+}
+@page { background: #0d1117;
+  @top-left { color: #9198a1; } @top-center { color: #9198a1; } @top-right { color: #9198a1; }
+  @bottom-left { color: #9198a1; } @bottom-center { color: #9198a1; } @bottom-right { color: #9198a1; } }
+html, body { background: #0d1117; }
+.markdown-body table tr:nth-child(2n) { background: #151b23; }
+.markdown-body img { background: transparent; }
+.markdown-body .mermaid-error { background: #25171c; border-color: #f8514966; color: #ffa198; }

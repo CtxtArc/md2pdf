@@ -1,43 +1,61 @@
 #!/usr/bin/env bash
-# md2pdf — GitHub-looking PDF from a Markdown file (pandoc + headless Chromium), with mermaid support.
-# https://github.com/CtxtArc/md2pdf
+# md2pdf — GitHub-looking PDF from Markdown (pandoc + headless Chromium): themes, mermaid, math,
+# cover page and table of contents. https://github.com/CtxtArc/md2pdf
 set -euo pipefail
 
 REPO="${MD2PDF_REPO:-CtxtArc/md2pdf}"
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 prefix="$(dirname "$here")"
 share="${MD2PDF_SHARE:-$prefix/share/md2pdf}"          # same layout installed and in a git checkout
-[[ -f "$share/fit.js" ]] || { echo "md2pdf: data files not found in $share" >&2; exit 1; }
+cfg_home="${XDG_CONFIG_HOME:-$HOME/.config}/md2pdf"
+[[ -f "$share/page.js" ]] || { echo "md2pdf: data files not found in $share" >&2; exit 1; }
+((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3))) || { echo "md2pdf: needs bash >= 4.3" >&2; exit 1; }
 
+die()  { echo "md2pdf: $*" >&2; exit 1; }
+warn() { echo "md2pdf: $*" >&2; }
 version() { cat "$share/VERSION" 2>/dev/null || cat "$prefix/VERSION" 2>/dev/null || echo "unknown"; }
 
 usage() {
   cat <<EOF
 md2pdf $(version) — GitHub-looking PDF from Markdown
 
-usage: md2pdf [options] FILE.md [OUT.pdf]
+usage: md2pdf [options] FILE.md... [-o OUT.pdf]
+       md2pdf [options] FILE.md OUT.pdf
 
-options:
-  --chapters           start every "## " section on a new page
-  --sign               add the colophon line at the bottom of page 1, signed CtxtArc
-  --sign-text "TEXT"   same, with your own text (implies --sign)
-  -h, --help           this help
-  -V, --version        print the version
+look
+  -t, --theme NAME|FILE.css   theme (see --list-themes); default: github
+      --list-themes           list the available themes
+      --paper SIZE            A3, A4, A5, Letter, Legal or WxH in mm (210x297)
+      --landscape             landscape pages
+      --margin "T R B L"      page margins, CSS order, mm by default (20 · 15 13 · 15mm 13mm 16mm 13mm)
+      --lang CODE             document language (hyphenation, labels); default: from \$LANG
 
-maintenance:
-  --doctor             check dependencies and installation
-  --update             update md2pdf (and keep the installed mermaid version)
-  --update --check     only tell whether an update is available
+structure
+      --toc / --no-toc        table of contents with page numbers
+      --toc-depth N           heading levels in the table of contents (default 3)
+      --cover / --no-cover    title page from the front matter (title, subtitle, author, date, …)
+  -N, --number-sections       number the headings (1, 1.1, …)
+      --chapters              start every "## " section on a new page
+      --header "TEXT"         page header; "left | center | right"; {title} {author} {date} {page} {pages}
+      --footer "TEXT"         page footer, same syntax (default: "{page} / {pages}")
+      --no-page-numbers       empty footer
+      --sign                  colophon line at the bottom of page 1, signed CtxtArc
+      --sign-text "TEXT"      same, with your own text
 
-markers you can put in the Markdown (invisible on GitHub):
-  <!-- pagebreak -->
-  <!-- keep --> ... <!-- /keep -->
-  <!-- landscape --> ... <!-- /landscape -->
-  \`\`\`mermaid blocks are rendered as diagrams.
+output
+  -o, --output FILE           output PDF (default: first input with .pdf)
+  -w, --watch                 rebuild on every change (Ctrl-C to stop)
+      --open                  open the PDF after building
+      --config FILE           use this config file instead of ~/.config/md2pdf/config
+      --no-config             ignore the config file
 
-environment:
-  MD2PDF_CHROME        Chromium/Chrome binary to use
-  MD2PDF_KEEP_HTML=1   keep the intermediate .print.html next to the input (debugging)
+maintenance
+      --doctor                check dependencies and installation
+      --update [--check]      update md2pdf (install.sh installs only)
+  -V, --version / -h, --help
+
+Several input files are merged into one PDF, each starting on a new page.
+Settings can also go in the config file or in the front matter (md2pdf: block); see the README.
 EOF
   exit "${1:-1}"
 }
@@ -55,6 +73,7 @@ find_chrome() {
 
 # CSS string body: escape \ and ", non-ASCII as \hex (robust whatever the locale pandoc runs in)
 css_string() {
+  local LC_ALL=C.UTF-8
   local s="$1" out="" ch i
   for ((i = 0; i < ${#s}; i++)); do
     ch="${s:i:1}"
@@ -67,18 +86,202 @@ css_string() {
   printf '%s' "$out"
 }
 
+# pandoc decodes its command-line arguments with the locale: run it in a UTF-8 one
+pandoc_utf8() {
+  case "$(locale charmap 2>/dev/null)" in
+    UTF-8|utf8) pandoc "$@" ;;
+    *) LC_ALL=C.UTF-8 pandoc "$@" ;;
+  esac
+}
+
+# JSON string (quotes included)
+json_string() {
+  local s="$1"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\n'/\\n}"; s="${s//$'\t'/\\t}"
+  printf '"%s"' "$s"
+}
+
+file_url() {  # absolute path -> file:// URL
+  local p="$1" out="" ch i
+  for ((i = 0; i < ${#p}; i++)); do
+    ch="${p:i:1}"
+    case "$ch" in [A-Za-z0-9/._~-]) out+="$ch" ;; *) out+="$(printf '%%%02X' "'$ch")" ;; esac
+  done
+  printf 'file://%s' "$out"
+}
+
+format_date() {  # LANG -> today's date, written out in that language
+  local d m y months
+  read -r d m y < <(date '+%-d %-m %Y')
+  case "${1,,}" in
+    fr*) months=(janvier février mars avril mai juin juillet août septembre octobre novembre décembre)
+         ((d == 1)) && d="1er"; echo "$d ${months[m-1]} $y" ;;
+    de*) months=(Januar Februar März April Mai Juni Juli August September Oktober November Dezember); echo "$d. ${months[m-1]} $y" ;;
+    es*) months=(enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre); echo "$d de ${months[m-1]} de $y" ;;
+    it*) months=(gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre); echo "$d ${months[m-1]} $y" ;;
+    *)   months=(January February March April May June July August September October November December); echo "${months[m-1]} $d, $y" ;;
+  esac
+}
+
+# ------------------------------------------------------------------ themes
+theme_dirs() { printf '%s\n' "$cfg_home/themes" "$share/themes"; }
+
+theme_file() {  # NAME or path -> theme.css path
+  local t="$1" d
+  if [[ "$t" == *.css || "$t" == */* ]]; then
+    [[ -f "$t" ]] && { readlink -f "$t"; return; }
+    return 1
+  fi
+  while IFS= read -r d; do
+    [[ -f "$d/$t/theme.css" ]] && { echo "$d/$t/theme.css"; return; }
+    [[ -f "$d/$t.css" ]] && { echo "$d/$t.css"; return; }
+  done < <(theme_dirs)
+  return 1
+}
+
+theme_meta() {  # FILE KEY -> value from the /* md2pdf-theme … */ header
+  awk -v key="$2" '
+    /\/\*[[:space:]]*md2pdf-theme/ { inb = 1; next }
+    inb && /\*\// { exit }
+    inb {
+      line = $0; sub(/^[[:space:]]*/, "", line)
+      i = index(line, ":"); if (!i) next
+      k = substr(line, 1, i - 1); v = substr(line, i + 1)
+      gsub(/[[:space:]]+$/, "", k); sub(/^[[:space:]]+/, "", v); sub(/[[:space:]]+$/, "", v)
+      gsub(/-/, "_", k)
+      if (tolower(k) == key) { print v; exit }
+    }' "$1"
+}
+
+list_themes() {
+  local d f name seen=" " lines=""
+  while IFS= read -r d; do
+    [[ -d "$d" ]] || continue
+    for f in "$d"/*/theme.css "$d"/*.css; do
+      [[ -f "$f" ]] || continue
+      if [[ "$(basename "$f")" == theme.css ]]; then name="$(basename "$(dirname "$f")")"; else name="$(basename "$f" .css)"; fi
+      [[ "$seen" == *" $name "* ]] && continue      # a user theme hides a built-in one of the same name
+      seen+="$name "
+      if [[ "${1:-}" == names ]]; then lines+="$name"$'\n'
+      else lines+="$(printf '  %-14s %s%s' "$name" "$(theme_meta "$f" description)" \
+                       "$([[ "$d" == "$cfg_home"* ]] && echo "  (user)")")"$'\n'; fi
+    done
+  done < <(theme_dirs)
+  printf '%s' "$lines" | sort
+}
+
+# ------------------------------------------------------------------ settings
+# Layers, lowest first: built-in defaults < theme < config file < front matter < command line
+KEYS="theme paper orientation margin lang toc toc_depth cover number_sections chapters header footer sign sign_text outline highlight mermaid_theme toc_title"
+declare -A DEF=(
+  [theme]=github [paper]=A4 [orientation]=portrait [margin]="14 13 16 13" [lang]=auto
+  [toc]=no [toc_depth]=3 [cover]=no [number_sections]=no [chapters]=no
+  [header]="" [footer]="{page} / {pages}" [sign]=no [sign_text]="" [outline]=yes [highlight]=yes
+  [mermaid_theme]="" [toc_title]=""
+)
+declare -A THEME=() CONF=() FM=() CLI=() INFO=()
+
+norm_key() { local k="${1,,}"; k="${k//-/_}"; echo "$k"; }
+known_key() { [[ " $KEYS " == *" $1 "* ]]; }
+
+load_config() {  # FILE -> CONF
+  local file="$1" line k v n=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    line="${line%%#*}"; line="${line#"${line%%[![:space:]]*}"}"; line="${line%"${line##*[![:space:]]}"}"
+    [[ -z "$line" ]] && continue
+    [[ "$line" == *=* ]] || { warn "$file:$n: expected key = value"; continue; }
+    k="$(norm_key "${line%%=*}")"; k="${k%"${k##*[![:space:]]}"}"
+    v="${line#*=}"; v="${v#"${v%%[![:space:]]*}"}"
+    [[ "$v" == \"*\" || "$v" == \'*\' ]] && v="${v:1:${#v}-2}"
+    known_key "$k" || { warn "$file:$n: unknown setting '$k'"; continue; }
+    CONF[$k]="$v"
+  done < "$file"
+}
+
+get() {  # resolved value of a setting
+  local k="$1"
+  if [[ -v CLI[$k] ]]; then echo "${CLI[$k]}"; elif [[ -v FM[$k] ]]; then echo "${FM[$k]}"
+  elif [[ -v CONF[$k] ]]; then echo "${CONF[$k]}"; elif [[ -v THEME[$k] ]]; then echo "${THEME[$k]}"
+  else echo "${DEF[$k]}"; fi
+}
+
+is_true() {
+  case "${1,,}" in
+    yes|true|on|1|y) return 0 ;;
+    no|false|off|0|n|"") return 1 ;;
+    *) die "expected yes/no, got '$1'" ;;
+  esac
+}
+
+to_mm() {  # 12 / 12mm / 1.5cm / 0.5in -> mm
+  awk -v v="$1" 'BEGIN {
+    if (match(v, /^[0-9.]+/) == 0) exit 1
+    n = substr(v, 1, RLENGTH); u = substr(v, RLENGTH + 1)
+    if (u == "" || u == "mm") f = 1; else if (u == "cm") f = 10; else if (u == "in") f = 25.4; else if (u == "pt") f = 25.4 / 72; else exit 1
+    printf "%.2f", n * f }' || die "bad length '$1'"
+}
+
+paper_mm() {  # SIZE -> "W H"
+  case "${1,,}" in
+    a3) echo "297 420" ;; a4) echo "210 297" ;; a5) echo "148 210" ;; b5) echo "176 250" ;;
+    letter) echo "215.9 279.4" ;; legal) echo "215.9 355.6" ;;
+    *) if [[ "$1" =~ ^([0-9.]+)[xX]([0-9.]+)$ ]]; then echo "${BASH_REMATCH[1]} ${BASH_REMATCH[2]}"; return; fi
+       die "unknown paper size '$1' (A3, A4, A5, B5, Letter, Legal or WxH in mm)" ;;
+  esac
+}
+
+# "{title} | | {page} / {pages}" -> CSS content values for left, center, right (one per line)
+css_content() {
+  local tpl="$1" seg out tok rest
+  local -a parts
+  if [[ "$tpl" == *" | "* || "$tpl" == *"|"* ]]; then
+    IFS=$'\x1f' read -r -a parts <<< "${tpl//|/$'\x1f'}"
+  else
+    parts=("" "$tpl" "")
+  fi
+  while ((${#parts[@]} < 3)); do parts+=(""); done
+  for seg in "${parts[0]}" "${parts[1]}" "${parts[2]}"; do
+    seg="${seg#"${seg%%[![:space:]]*}"}"; seg="${seg%"${seg##*[![:space:]]}"}"
+    out=""; rest="$seg"
+    while [[ -n "$rest" ]]; do
+      if [[ "$rest" =~ ^([^{]*)\{(title|author|date|page|pages)\}(.*)$ ]]; then
+        [[ -n "${BASH_REMATCH[1]}" ]] && out+=" \"$(css_string "${BASH_REMATCH[1]}")\""
+        tok="${BASH_REMATCH[2]}"; rest="${BASH_REMATCH[3]}"
+        case "$tok" in
+          page|pages) out+=" counter($tok)" ;;
+          *) out+=" \"$(css_string "${INFO[$tok]:-}")\"" ;;
+        esac
+      else
+        out+=" \"$(css_string "$rest")\""; rest=""
+      fi
+    done
+    echo "${out# }"
+  done
+}
+
 # ------------------------------------------------------------------ maintenance
 doctor() {
   local ok=1 c
   echo "md2pdf      $(version)"
   echo "data        $share"
   echo "installed   $(cat "$share/.installed-by" 2>/dev/null || echo "from a git checkout / manually")"
-  if command -v pandoc >/dev/null; then echo "pandoc      $(pandoc --version | head -1)"
+  echo "config      $( [[ -f "$cfg_home/config" ]] && echo "$cfg_home/config" || echo "none ($cfg_home/config)")"
+  if command -v pandoc >/dev/null; then
+    c="$(pandoc --version | head -1)"; echo "pandoc      $c"
+    [[ "${c#pandoc }" == [3-9]* ]] || { echo "            ! pandoc 3 or newer is needed"; ok=0; }
   else echo "pandoc      MISSING (Arch: pacman -S pandoc-cli · Debian/Ubuntu: apt install pandoc)"; ok=0; fi
   if c="$(find_chrome)"; then echo "chrome      $c ($("$c" --version 2>/dev/null | head -1))"
   else echo "chrome      MISSING (Arch: pacman -S chromium · or set MD2PDF_CHROME)"; ok=0; fi
   if [[ -f "$share/vendor/mermaid.min.js" ]]; then echo "mermaid     $(cat "$share/vendor/mermaid.version" 2>/dev/null || echo '?') (bundled)"
-  else echo "mermaid     not bundled — loaded from the CDN when needed (run install.sh to bundle it)"; fi
+  else echo "mermaid     not bundled — loaded from the CDN when needed"; fi
+  if [[ -f "$share/vendor/katex/katex.min.js" ]]; then echo "katex       $(cat "$share/vendor/katex/version" 2>/dev/null || echo '?') (bundled)"
+  else echo "katex       not bundled — loaded from the CDN when needed"; fi
+  if command -v pdfinfo >/dev/null; then echo "pdfinfo     $(command -v pdfinfo) (TOC page numbers)"
+  else echo "pdfinfo     missing: tables of contents get no page numbers (Arch: pacman -S poppler)"; fi
+  if command -v inotifywait >/dev/null; then echo "inotifywait $(command -v inotifywait) (--watch)"
+  else echo "inotifywait missing: --watch polls every second (Arch: pacman -S inotify-tools)"; fi
+  echo "themes"; list_themes
   ((ok)) && echo "→ all good" || { echo "→ missing dependencies"; return 1; }
 }
 
@@ -98,10 +301,10 @@ newer() {  # newer A B → true if A > B (semver-ish)
 
 update() {
   local check_only="$1" force="$2" by cur latest ref kind tmp
-  command -v curl >/dev/null || { echo "md2pdf: curl is needed to update" >&2; return 1; }
+  command -v curl >/dev/null || die "curl is needed to update"
   by="$(cat "$share/.installed-by" 2>/dev/null || true)"
   cur="$(version)"
-  read -r latest kind < <(latest_version) || { echo "md2pdf: cannot reach github.com/$REPO" >&2; return 1; }
+  read -r latest kind < <(latest_version) || die "cannot reach github.com/$REPO"
   if ! newer "$latest" "$cur" && [[ "$force" != 1 ]]; then
     echo "md2pdf $cur is up to date"; return 0
   fi
@@ -116,91 +319,304 @@ update() {
   tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' RETURN
   curl -fsSL "https://raw.githubusercontent.com/$REPO/$ref/install.sh" -o "$tmp/install.sh"
   bash "$tmp/install.sh" --prefix "$prefix" --ref "$ref" \
-       --mermaid "$(cat "$share/vendor/mermaid.version" 2>/dev/null || echo default)"
+       --mermaid "$(cat "$share/vendor/mermaid.version" 2>/dev/null || echo default)" \
+       --katex "$(cat "$share/vendor/katex/version" 2>/dev/null || echo default)"
 }
 
 # ------------------------------------------------------------------ arguments
-chapters=0; sign=0; sign_text=""; pos=(); mode=build; check=0; force=0
+inputs=(); out=""; mode=build; check=0; force=0; watch=0; open=0; config_file="$cfg_home/config"; use_config=1
+need_arg() { [[ $# -ge 2 && -n "$2" ]] || die "$1 needs a value"; }
 while (($#)); do
   case "$1" in
-    --chapters)    chapters=1 ;;
-    --sign)        sign=1 ;;
-    --sign-text)   [[ $# -ge 2 ]] || usage; sign=1; sign_text="$2"; shift ;;
-    --sign-text=*) sign=1; sign_text="${1#*=}" ;;
-    --doctor)      mode=doctor ;;
-    --update)      mode=update ;;
-    --check)       check=1 ;;
-    --force)       force=1 ;;
-    -V|--version)  echo "md2pdf $(version)"; exit 0 ;;
-    -h|--help)     usage 0 ;;
-    --)            shift; pos+=("$@"); break ;;
-    -*)            echo "md2pdf: unknown option $1" >&2; usage ;;
-    *)             pos+=("$1") ;;
+    -t|--theme)         need_arg "$@"; CLI[theme]="$2"; shift ;;
+    --theme=*)          CLI[theme]="${1#*=}" ;;
+    --list-themes)      mode=themes ;;
+    --paper)            need_arg "$@"; CLI[paper]="$2"; shift ;;
+    --landscape)        CLI[orientation]=landscape ;;
+    --portrait)         CLI[orientation]=portrait ;;
+    --margin)           need_arg "$@"; CLI[margin]="$2"; shift ;;
+    --lang)             need_arg "$@"; CLI[lang]="$2"; shift ;;
+    --toc)              CLI[toc]=yes ;;
+    --no-toc)           CLI[toc]=no ;;
+    --toc-depth)        need_arg "$@"; CLI[toc_depth]="$2"; CLI[toc]=yes; shift ;;
+    --cover)            CLI[cover]=yes ;;
+    --no-cover)         CLI[cover]=no ;;
+    -N|--number-sections) CLI[number_sections]=yes ;;
+    --no-number-sections) CLI[number_sections]=no ;;
+    --chapters)         CLI[chapters]=yes ;;
+    --header)           need_arg "$@"; CLI[header]="$2"; shift ;;
+    --footer)           [[ $# -ge 2 ]] || die "--footer needs a value"; CLI[footer]="$2"; shift ;;
+    --no-page-numbers)  CLI[footer]="" ;;
+    --sign)             CLI[sign]=yes ;;
+    --no-sign)          CLI[sign]=no ;;
+    --sign-text)        need_arg "$@"; CLI[sign]=yes; CLI[sign_text]="$2"; shift ;;
+    --sign-text=*)      CLI[sign]=yes; CLI[sign_text]="${1#*=}" ;;
+    --no-outline)       CLI[outline]=no ;;
+    --no-highlight)     CLI[highlight]=no ;;
+    -o|--output)        need_arg "$@"; out="$2"; shift ;;
+    -w|--watch)         watch=1 ;;
+    --open)             open=1 ;;
+    --config)           need_arg "$@"; config_file="$2"; [[ -f "$2" ]] || die "$2: no such file"; shift ;;
+    --no-config)        use_config=0 ;;
+    --doctor)           mode=doctor ;;
+    --update)           mode=update ;;
+    --check)            check=1 ;;
+    --force)            force=1 ;;
+    -V|--version)       echo "md2pdf $(version)"; exit 0 ;;
+    -h|--help)          usage 0 ;;
+    --)                 shift; inputs+=("$@"); break ;;
+    -*)                 die "unknown option $1 (see md2pdf --help)" ;;
+    *)                  inputs+=("$1") ;;
   esac
   shift
 done
 case "$mode" in
   doctor) doctor; exit ;;
   update) update "$check" "$force"; exit ;;
+  themes) if [[ -t 1 ]]; then echo "themes (md2pdf --theme NAME):"; list_themes; else list_themes names; fi; exit ;;
 esac
-((${#pos[@]} >= 1 && ${#pos[@]} <= 2)) || usage
+
+# md2pdf IN.md OUT.pdf (v1 syntax)
+if [[ -z "$out" && ${#inputs[@]} -ge 2 && "${inputs[-1],,}" == *.pdf ]]; then out="${inputs[-1]}"; unset 'inputs[-1]'; fi
+((${#inputs[@]} >= 1)) || usage
+for f in "${inputs[@]}"; do [[ -f "$f" ]] || die "$f: no such file"; done
+command -v pandoc >/dev/null || die "pandoc not found (see md2pdf --doctor)"
+chrome="$(find_chrome)" || die "Chromium/Chrome not found (see md2pdf --doctor)"
+[[ -n "$out" ]] || out="${inputs[0]%.*}.pdf"
+[[ "$out" == /* ]] || out="$PWD/$out"
+abs_inputs=(); for f in "${inputs[@]}"; do abs_inputs+=("$(readlink -f "$f")"); done
+dir="$(dirname "${abs_inputs[0]}")"
+((use_config)) && [[ -f "$config_file" ]] && load_config "$config_file"
 
 # ------------------------------------------------------------------ build
-in="${pos[0]}"; out="${pos[1]:-${in%.*}.pdf}"
-[[ -f "$in" ]] || { echo "md2pdf: $in: no such file" >&2; exit 1; }
-command -v pandoc >/dev/null || { echo "md2pdf: pandoc not found (see md2pdf --doctor)" >&2; exit 1; }
-chrome="$(find_chrome)" || { echo "md2pdf: Chromium/Chrome not found (see md2pdf --doctor)" >&2; exit 1; }
-[[ "$out" == /* ]] || out="$PWD/$out"
-dir="$(cd "$(dirname "$in")" && pwd)"
-html="$dir/.$(basename "${in%.*}").print.html"   # next to the .md so relative images resolve
-tmp="$(mktemp -d)"
-if [[ -n "${MD2PDF_KEEP_HTML:-}" ]]; then trap 'rm -rf "$tmp"; echo "html kept: $html" >&2' EXIT
-else trap 'rm -rf "$tmp" "$html"' EXIT; fi
+build() {
+  local tmp html k v line theme theme_css base_theme lang paper orientation pw ph margin mt mr mb ml
+  tmp="$(mktemp -d)"
+  html="$dir/.$(basename "${abs_inputs[0]%.*}").print.html"   # next to the first input so relative paths resolve
+  # build always runs in a subshell: this cleans up on success and on die
+  # shellcheck disable=SC2064
+  if [[ -n "${MD2PDF_KEEP_HTML:-}" ]]; then trap "rm -rf '$tmp'; echo 'html kept: $html' >&2" EXIT
+  else trap "rm -rf '$tmp' '$html'" EXIT; fi
+  FM=(); INFO=(); THEME=()
 
-extra=""
-if ((chapters)); then
-  extra+='.markdown-body hr:has(+ h2) { display: none; } .markdown-body h2 { break-before: page; } .markdown-body h1 + * h2, .markdown-body > h2:first-of-type { break-before: auto; }'
-fi
+  # inputs: page break between files
+  local -a srcs=()
+  printf '\n\n<!-- pagebreak -->\n\n' > "$tmp/sep.md"
+  for f in "${abs_inputs[@]}"; do ((${#srcs[@]})) && srcs+=("$tmp/sep.md"); srcs+=("$f"); done
 
-# mermaid: only embedded when the document has a ```mermaid block
-has_mermaid=0; mermaid_ver=""
-if grep -qE '^[[:space:]]*(```|~~~)[[:space:]]*\{?\.?mermaid' "$in"; then
-  has_mermaid=1
-  if [[ -f "$share/vendor/mermaid.min.js" ]]; then
-    mermaid_ver="$(cat "$share/vendor/mermaid.version" 2>/dev/null || true)"
-    { echo '<script>'; cat "$share/vendor/mermaid.min.js"; echo '</script>'; } > "$tmp/head.html"
-  else
-    mermaid_ver="$(cat "$share/MERMAID_VERSION" "$prefix/MERMAID_VERSION" 2>/dev/null | head -1 || true)"; mermaid_ver="${mermaid_ver:-9.2.2}"
-    echo "<script src=\"https://cdn.jsdelivr.net/npm/mermaid@$mermaid_ver/dist/mermaid.min.js\"></script>" > "$tmp/head.html"
-    echo "md2pdf: mermaid not bundled, loading it from the CDN" >&2
+  # front matter + document facts
+  while IFS= read -r line; do
+    k="${line%%=*}"; v="${line#*=}"
+    if [[ "$k" == __* ]]; then INFO[${k#__}]="$v"
+    elif known_key "$k"; then FM[$k]="$v"
+    else warn "front matter: unknown md2pdf setting '$k'"; fi
+  done < <(cd "$dir" && pandoc_utf8 -f gfm -t "$share/meta.lua" "${srcs[@]}")
+
+  # theme (+ the theme it extends)
+  theme="$(get theme)"
+  theme_css="$(theme_file "$theme")" || die "unknown theme '$theme' (see md2pdf --list-themes)"
+  for k in $KEYS; do
+    v="$(theme_meta "$theme_css" "$k")"; [[ -n "$v" ]] && THEME[$k]="$v"
+  done
+  base_theme="$(theme_meta "$theme_css" extends)"
+  local -a css_files=("$share/base.css")
+  if [[ -n "$base_theme" ]]; then
+    css_files+=("$(theme_file "$base_theme")") || die "theme '$theme' extends unknown theme '$base_theme'"
   fi
-else
+  css_files+=("$theme_css")
+
+  # language and labels
+  # language: command line > md2pdf: lang > top-level lang: in the front matter > config > $LANG
+  if [[ -v CLI[lang] || -v FM[lang] ]]; then lang="$(get lang)"
+  elif [[ -n "${INFO[lang]:-}" ]]; then lang="${INFO[lang]}"
+  else lang="$(get lang)"; fi
+  if [[ "$lang" == auto ]]; then
+    lang="${LC_ALL:-${LC_MESSAGES:-${LANG:-en}}}"; lang="${lang%%[_.@]*}"
+    [[ -z "$lang" || "$lang" == C || "$lang" == POSIX ]] && lang=en
+  fi
+  local toc_title abstract_title
+  toc_title="$(get toc_title)"; [[ -z "$toc_title" ]] && toc_title="${INFO[toc_title]:-}"
+  case "${lang,,}" in
+    fr*) abstract_title="Résumé";    [[ -n "$toc_title" ]] || toc_title="Table des matières" ;;
+    de*) abstract_title="Zusammenfassung"; [[ -n "$toc_title" ]] || toc_title="Inhaltsverzeichnis" ;;
+    es*) abstract_title="Resumen";   [[ -n "$toc_title" ]] || toc_title="Índice" ;;
+    it*) abstract_title="Sommario";  [[ -n "$toc_title" ]] || toc_title="Indice" ;;
+    *)   abstract_title="Abstract";  [[ -n "$toc_title" ]] || toc_title="Contents" ;;
+  esac
+
+  # page geometry
+  paper="$(get paper)"; read -r pw ph < <(paper_mm "$paper")
+  orientation="$(get orientation)"
+  case "${orientation,,}" in landscape) read -r pw ph <<< "$ph $pw" ;; portrait) ;; *) die "orientation: portrait or landscape" ;; esac
+  margin="$(get margin)"
+  local -a m=()
+  for v in $margin; do m+=("$(to_mm "$v")"); done
+  case ${#m[@]} in
+    1) mt=${m[0]} mr=${m[0]} mb=${m[0]} ml=${m[0]} ;;
+    2) mt=${m[0]} mr=${m[1]} mb=${m[0]} ml=${m[1]} ;;
+    3) mt=${m[0]} mr=${m[1]} mb=${m[2]} ml=${m[1]} ;;
+    4) mt=${m[0]} mr=${m[1]} mb=${m[2]} ml=${m[3]} ;;
+    *) die "margin: 1 to 4 lengths" ;;
+  esac
+
+  # structure
+  local toc=0 cover=0 numbered=0 shift_title=0 sign=0 has_title=0
+  is_true "$(get toc)" && toc=1
+  is_true "$(get cover)" && cover=1
+  is_true "$(get number_sections)" && numbered=1
+  is_true "$(get sign)" && sign=1
+  [[ -n "${INFO[title]:-}" ]] && has_title=1
+  # one "# Title" at the top and no front-matter title: it becomes the document title
+  if ((!has_title && (cover || toc || numbered))) && [[ "${INFO[h1]:-0}" == 1 && "${INFO[h1first]:-}" == true ]]; then
+    shift_title=1; has_title=1; INFO[title]="${INFO[h1text]}"
+  fi
+  ((has_title)) || cover=0
+  INFO[page]=""; INFO[pages]=""
+  local date="${INFO[date]:-}"
+  local -a meta_args=()
+  if [[ "${date,,}" == today ]]; then
+    date="$(format_date "$lang")"
+    meta_args+=(-M "date=$date")
+  fi
+  INFO[date]="$date"
+
+  # head: styles, mermaid, KaTeX — passed as files, which pandoc reads as UTF-8 whatever the locale
   : > "$tmp/head.html"
-fi
-
-# signature: bottom-right margin box of page 1 (never overlaps the content)
-if ((sign)); then
-  if [[ -z "$sign_text" ]]; then
-    sign_text="Compilé depuis du Markdown avec un template Pandoc customisé"
-    ((has_mermaid)) && sign_text+=" et mermaid${mermaid_ver:+ $mermaid_ver}"
-    sign_text+=" - CtxtArc"
+  local mermaid_ver=""
+  if [[ "${INFO[mermaid]:-0}" != 0 ]]; then
+    if [[ -f "$share/vendor/mermaid.min.js" ]]; then
+      mermaid_ver="$(cat "$share/vendor/mermaid.version" 2>/dev/null || true)"
+      echo "<script src=\"$(file_url "$share/vendor/mermaid.min.js")\"></script>" >> "$tmp/head.html"
+    else
+      mermaid_ver="$(cat "$share/MERMAID_VERSION" "$prefix/MERMAID_VERSION" 2>/dev/null | head -1 || true)"; mermaid_ver="${mermaid_ver:-9.2.2}"
+      echo "<script src=\"https://cdn.jsdelivr.net/npm/mermaid@$mermaid_ver/dist/mermaid.min.js\"></script>" >> "$tmp/head.html"
+      warn "mermaid not bundled, loading it from the CDN"
+    fi
   fi
-  esc="$(LC_ALL=C.UTF-8 css_string "$sign_text")"
-  extra+=" @page :first {
-    @bottom-center { width: 18mm; }
-    @bottom-right { width: 82mm; content: \"$esc\"; font: 7.5pt -apple-system, \"Segoe UI\", \"Noto Sans\", Helvetica, Arial, sans-serif;
-                    color: #59636e; text-align: right; vertical-align: middle; } }"
+  if [[ "${INFO[math]:-0}" != 0 ]]; then
+    if [[ -f "$share/vendor/katex/katex.min.js" ]]; then
+      echo "<link rel=\"stylesheet\" href=\"$(file_url "$share/vendor/katex/katex.min.css")\">" >> "$tmp/head.html"
+      echo "<script src=\"$(file_url "$share/vendor/katex/katex.min.js")\"></script>" >> "$tmp/head.html"
+    else
+      v="$(cat "$share/KATEX_VERSION" "$prefix/KATEX_VERSION" 2>/dev/null | head -1 || true)"; v="${v:-0.16.11}"
+      echo "<link rel=\"stylesheet\" href=\"https://cdn.jsdelivr.net/npm/katex@$v/dist/katex.min.css\">" >> "$tmp/head.html"
+      echo "<script src=\"https://cdn.jsdelivr.net/npm/katex@$v/dist/katex.min.js\"></script>" >> "$tmp/head.html"
+      warn "KaTeX not bundled, loading it from the CDN"
+    fi
+  fi
+
+  # generated CSS: page size, margins, header/footer, cover, signature
+  local gen hl hc hr fl fc fr wide_rule sign_text esc
+  { read -r hl; read -r hc; read -r hr; } < <(css_content "$(get header)")
+  { read -r fl; read -r fc; read -r fr; } < <(css_content "$(get footer)")
+  gen="@page { size: ${pw}mm ${ph}mm; margin: ${mt}mm ${mr}mm ${mb}mm ${ml}mm;"
+  for k in "top-left:$hl" "top-center:$hc" "top-right:$hr" "bottom-left:$fl" "bottom-center:$fc" "bottom-right:$fr"; do
+    [[ -n "${k#*:}" ]] && gen+=" @${k%%:*} { content: ${k#*:}; }"
+  done
+  gen+=" }"$'\n'
+  wide_rule="@page wide { size: ${ph}mm ${pw}mm; }"
+  gen+="$wide_rule"$'\n'
+  local nl=$'\n' cover_br=" @bottom-right { content: none; }"
+  ((sign)) && cover_br=""
+  gen+="@page cover { @top-left { content: none; } @top-center { content: none; } @top-right { content: none; }"
+  gen+=" @bottom-left { content: none; } @bottom-center { content: none; }$cover_br }$nl"
+  if ((sign)); then
+    sign_text="$(get sign_text)"
+    if [[ -z "$sign_text" ]]; then
+      sign_text="Compilé depuis du Markdown avec un template Pandoc customisé"
+      [[ -n "$mermaid_ver" ]] && sign_text+=" et mermaid $mermaid_ver"
+      sign_text+=" - CtxtArc"
+    fi
+    esc="$(css_string "$sign_text")"
+    gen+="@page :first { @bottom-center { width: 18mm; }"
+    gen+=" @bottom-right { width: 82mm; content: \"$esc\"; font-size: 7.5pt; text-align: right; vertical-align: middle; } }$nl"
+  fi
+  if is_true "$(get chapters)"; then
+    gen+='.markdown-body hr:has(+ h2) { display: none; } .markdown-body h2 { break-before: page; } .markdown-body > h2:first-of-type { break-before: auto; }'$'\n'
+  fi
+
+  # pandoc
+  local toc_pass=0
+  ((toc)) && command -v pdfinfo >/dev/null && toc_pass=1
+  ((toc)) && ! command -v pdfinfo >/dev/null && warn "pdfinfo (poppler) not found: table of contents without page numbers"
+  local mtheme; mtheme="$(get mermaid_theme)"; [[ -n "$mtheme" ]] || mtheme=default
+  local config_json
+  config_json="{\"paper\":[$pw,$ph],\"margin\":[$mt,$mr,$mb,$ml],\"lang\":$(json_string "$lang"),\"mermaidTheme\":$(json_string "$mtheme"),\"tocPass\":$toc_pass}"
+  local body_class="theme-${theme//[^A-Za-z0-9_-]/_}"
+  ((cover)) && body_class+=" with-cover"
+  ((numbered)) && body_class+=" numbered"
+  { echo "<style>"; cat "${css_files[@]}"; echo "$gen"; echo "</style>"; } > "$tmp/style.html"
+  { echo "<script>"; cat "$share/page.js"; echo "</script>"; } > "$tmp/script.html"
+  local -a pargs=(-f gfm+rebase_relative_paths -t html5 -s --template "$share/template.html"
+    -H "$tmp/style.html" -H "$tmp/head.html" -A "$tmp/script.html"
+    -V "md2pdf-config=$config_json" -V "lang=$lang" -V "body-class=$body_class"
+    -M "pagetitle=$(basename "${abs_inputs[0]%.*}")" -M "toc-title=$toc_title" -M "abstract-title=$abstract_title"
+    --katex "${meta_args[@]}")
+  ((toc)) && pargs+=(--toc "--toc-depth=$(get toc_depth)")
+  ((numbered)) && pargs+=(--number-sections)
+  ((shift_title)) && pargs+=(--shift-heading-level-by=-1)
+  is_true "$(get highlight)" || pargs+=(--no-highlight)
+  (cd "$dir" && pandoc_utf8 "${pargs[@]}" "${srcs[@]}" -o "$html")
+
+  # Chromium
+  local budget=5000
+  [[ "${INFO[mermaid]:-0}" != 0 || "${INFO[math]:-0}" != 0 ]] && budget=15000
+  local -a cargs=(--headless --disable-gpu --no-sandbox --no-pdf-header-footer
+    --disable-background-networking --disable-component-update --no-first-run --disable-sync
+    --run-all-compositor-stages-before-draw "--virtual-time-budget=$budget")
+  is_true "$(get outline)" && cargs+=(--generate-pdf-document-outline)
+  print_pdf() { "$chrome" "${cargs[@]}" --print-to-pdf="$1" "$(file_url "$html")" 2>/dev/null; [[ -s "$1" ]]; }
+
+  if ((toc_pass)); then
+    # first print: the page of every heading, from the PDF's named destinations (Chrome creates one per
+    # link target, so for every TOC entry); then the final print with those numbers in the TOC
+    print_pdf "$tmp/pass1.pdf" || die "Chrome produced no PDF"
+    local pages
+    pages="$(pdfinfo -dests "$tmp/pass1.pdf" 2>/dev/null | awk '
+      NR > 1 && match($0, /"[^"]*"$/) {
+        name = substr($0, RSTART + 1, RLENGTH - 2); gsub(/\\/, "\\\\", name)
+        printf "%s\"%s\":%d", sep, name, $1; sep = ","
+      }')"
+    sed -i "s|window.MD2PDF_TOC = null;|window.MD2PDF_TOC = {${pages//|/\\|}};|" "$html"
+  fi
+  print_pdf "$out" || die "Chrome produced no PDF"
+}
+
+open_pdf() {
+  if command -v xdg-open >/dev/null; then xdg-open "$out" >/dev/null 2>&1 &
+  elif command -v open >/dev/null; then open "$out"; fi
+}
+
+if ((!watch)); then
+  (build) || exit 1
+  echo "→ $out"
+  ((open)) && open_pdf
+  exit 0
 fi
 
-pandoc -f gfm -t html5 -s "$in" -o "$html" \
-  --template "$share/template.html" \
-  -H "$tmp/head.html" \
-  -V css="$(cat "$share/github-print.css"; echo "$extra")" -V js="$(cat "$share/fit.js")" \
-  -M pagetitle="$(basename "${in%.*}")"
-
-budget=5000; ((has_mermaid)) && budget=15000
-"$chrome" --headless --disable-gpu --no-sandbox --no-pdf-header-footer \
-  --run-all-compositor-stages-before-draw --virtual-time-budget=$budget \
-  --print-to-pdf="$out" "file://$html" 2>/dev/null
-[[ -s "$out" ]] || { echo "md2pdf: Chrome produced no PDF" >&2; exit 1; }
-echo "→ $out"
+# ------------------------------------------------------------------ watch
+watched=("${abs_inputs[@]}")
+[[ -f "$config_file" ]] && ((use_config)) && watched+=("$(readlink -f "$config_file")")
+tf="$(theme_file "$(get theme)" 2>/dev/null)" && watched+=("$tf")
+stamp() { stat -c '%Y %s' "${watched[@]}" 2>/dev/null || stat -f '%m %z' "${watched[@]}" 2>/dev/null; }
+first=1
+echo "watching ${#watched[@]} file(s) — Ctrl-C to stop"
+while :; do
+  start=$(date +%s%N)
+  if (build); then
+    ms=$(( ($(date +%s%N) - start) / 1000000 ))
+    printf '[%s] → %s (%d.%ds)\n' "$(date +%H:%M:%S)" "$out" $((ms / 1000)) $((ms % 1000 / 100))
+    ((first && open)) && open_pdf
+  else
+    printf '[%s] build failed, waiting for changes\n' "$(date +%H:%M:%S)"
+  fi
+  first=0
+  if command -v inotifywait >/dev/null; then
+    # editors often replace the file (write + rename): watch the files themselves, re-armed every round
+    inotifywait -qq -e close_write,move_self,delete_self,attrib "${watched[@]}" 2>/dev/null || sleep 1
+    sleep 0.3
+  else
+    before="$(stamp)"
+    while [[ "$(stamp)" == "$before" ]]; do sleep 1; done
+  fi
+done
