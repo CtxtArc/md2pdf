@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.0 — 2026-12-17
+
+Browser extension and safe mode.
+
+- **Browser extension** (`extension/`, Chromium and Firefox): renders local `.md` files and raw Markdown URLs
+  with md2pdf's themes (shared `base.css`, themes and `page.js`), with a toolbar for theme, paper,
+  contents, numbering and cover page, and two outputs: browser print, or **Export PDF** with the CLI.
+- **Native messaging helper** (`share/md2pdf/native-host/`): registered by `install.sh` and `make install`
+  for Chrome, Chromium, Brave, Vivaldi, Edge, Firefox and LibreWolf; validates every request. Web documents
+  are compiled with `--safe` and saved to Downloads.
+- **`--safe`**: drops raw HTML (layout markers kept), embedded content and local-file images, for documents
+  you don't trust. **`--base-url`**: resolves relative images of documents that came from the web.
+- mermaid now runs with `securityLevel: "strict"`; Chromium keeps its sandbox unless md2pdf runs as root
+  (`MD2PDF_NO_SANDBOX=1` to override).
+- `md2pdf --doctor` shows where the extension helper is registered.
+- `minimal` theme: no link underline in the table of contents.
+
 ## 1.1.0 — 2026-12-14
 
 Themes and document features.

@@ -48,6 +48,9 @@ output
       --open                  open the PDF after building
       --config FILE           use this config file instead of ~/.config/md2pdf/config
       --no-config             ignore the config file
+      --safe                  for documents you don't trust: drop raw HTML (keeps the layout markers),
+                              no local images
+      --base-url URL          resolve the document's relative image paths against URL
 
 maintenance
       --doctor                check dependencies and installation
@@ -281,6 +284,14 @@ doctor() {
   else echo "pdfinfo     missing: tables of contents get no page numbers (Arch: pacman -S poppler)"; fi
   if command -v inotifywait >/dev/null; then echo "inotifywait $(command -v inotifywait) (--watch)"
   else echo "inotifywait missing: --watch polls every second (Arch: pacman -S inotify-tools)"; fi
+  local hosts="" d
+  for d in "${XDG_CONFIG_HOME:-$HOME/.config}"/{google-chrome,chromium,BraveSoftware/Brave-Browser,vivaldi,microsoft-edge}/NativeMessagingHosts \
+           "$HOME/.mozilla/native-messaging-hosts" "$HOME/.librewolf/native-messaging-hosts" \
+           /etc/opt/chrome/native-messaging-hosts /etc/chromium/native-messaging-hosts /usr/lib/mozilla/native-messaging-hosts; do
+    [[ -f "$d/io.github.ctxtarc.md2pdf.json" ]] && hosts+=" ${d%/*}"
+  done
+  if [[ -n "$hosts" ]]; then echo "extension   helper registered in:${hosts//$HOME/\~}"
+  else echo "extension   helper not registered: the browser extension's Export button is off (run install.sh)"; fi
   echo "themes"; list_themes
   ((ok)) && echo "→ all good" || { echo "→ missing dependencies"; return 1; }
 }
@@ -324,7 +335,7 @@ update() {
 }
 
 # ------------------------------------------------------------------ arguments
-inputs=(); out=""; mode=build; check=0; force=0; watch=0; open=0; config_file="$cfg_home/config"; use_config=1
+inputs=(); out=""; safe=0; base_url=""; mode=build; check=0; force=0; watch=0; open=0; config_file="$cfg_home/config"; use_config=1
 need_arg() { [[ $# -ge 2 && -n "$2" ]] || die "$1 needs a value"; }
 while (($#)); do
   case "$1" in
@@ -358,6 +369,8 @@ while (($#)); do
     --open)             open=1 ;;
     --config)           need_arg "$@"; config_file="$2"; [[ -f "$2" ]] || die "$2: no such file"; shift ;;
     --no-config)        use_config=0 ;;
+    --safe)             safe=1 ;;
+    --base-url)         need_arg "$@"; base_url="$2"; shift ;;
     --doctor)           mode=doctor ;;
     --update)           mode=update ;;
     --check)            check=1 ;;
@@ -541,7 +554,7 @@ build() {
   ((toc)) && ! command -v pdfinfo >/dev/null && warn "pdfinfo (poppler) not found: table of contents without page numbers"
   local mtheme; mtheme="$(get mermaid_theme)"; [[ -n "$mtheme" ]] || mtheme=default
   local config_json
-  config_json="{\"paper\":[$pw,$ph],\"margin\":[$mt,$mr,$mb,$ml],\"lang\":$(json_string "$lang"),\"mermaidTheme\":$(json_string "$mtheme"),\"tocPass\":$toc_pass}"
+  config_json="{\"paper\":[$pw,$ph],\"margin\":[$mt,$mr,$mb,$ml],\"lang\":$(json_string "$lang"),\"mermaidTheme\":$(json_string "$mtheme"),\"tocPass\":$toc_pass,\"safe\":$( ((safe)) && echo true || echo false)$( [[ -n "$base_url" ]] && printf ',"baseUrl":%s' "$(json_string "$base_url")")}"
   local body_class="theme-${theme//[^A-Za-z0-9_-]/_}"
   ((cover)) && body_class+=" with-cover"
   ((numbered)) && body_class+=" numbered"
@@ -556,16 +569,24 @@ build() {
   ((numbered)) && pargs+=(--number-sections)
   ((shift_title)) && pargs+=(--shift-heading-level-by=-1)
   is_true "$(get highlight)" || pargs+=(--no-highlight)
+  ((safe)) && pargs+=(--lua-filter "$share/safe.lua")
   (cd "$dir" && pandoc_utf8 "${pargs[@]}" "${srcs[@]}" -o "$html")
 
   # Chromium
   local budget=5000
   [[ "${INFO[mermaid]:-0}" != 0 || "${INFO[math]:-0}" != 0 ]] && budget=15000
-  local -a cargs=(--headless --disable-gpu --no-sandbox --no-pdf-header-footer
+  local -a cargs=(--headless --disable-gpu --no-pdf-header-footer
     --disable-background-networking --disable-component-update --no-first-run --disable-sync
     --run-all-compositor-stages-before-draw "--virtual-time-budget=$budget")
   is_true "$(get outline)" && cargs+=(--generate-pdf-document-outline)
-  print_pdf() { "$chrome" "${cargs[@]}" --print-to-pdf="$1" "$(file_url "$html")" 2>/dev/null; [[ -s "$1" ]]; }
+  # Chrome's sandbox can't run as root (containers, CI); everywhere else keep it
+  ((EUID == 0)) || [[ -n "${MD2PDF_NO_SANDBOX:-}" ]] && cargs+=(--no-sandbox)
+  print_pdf() {
+    "$chrome" "${cargs[@]}" --print-to-pdf="$1" "$(file_url "$html")" 2>/dev/null
+    [[ -s "$1" ]] && return 0
+    warn "Chrome produced no PDF. If its sandbox can't start here, try MD2PDF_NO_SANDBOX=1"
+    return 1
+  }
 
   if ((toc_pass)); then
     # first print: the page of every heading, from the PDF's named destinations (Chrome creates one per

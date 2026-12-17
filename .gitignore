@@ -7,3 +7,5 @@ packaging/arch/*.tar.*
 packaging/arch/*.js
 packaging/arch/src/
 packaging/arch/pkg/
+extension/node_modules/
+extension/dist/

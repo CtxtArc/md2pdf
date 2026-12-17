@@ -1,0 +1,19 @@
+/* md2pdf browser extension: the document as a sheet of paper on screen; print uses the page rules */
+@media screen {
+  html { background: #e4e7eb; }
+  body.md2pdf-viewer { padding: 64px 0 48px; }
+  body.theme-github-dark { background: #010409; }
+  html:has(body.theme-github-dark) { background: #010409; }
+  .md2pdf-viewer .markdown-body {
+    margin: 0 auto; padding: var(--md2pdf-sheet-padding);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .14), 0 0 0 1px rgba(0, 0, 0, .05); border-radius: 2px;
+  }
+  .md2pdf-viewer.theme-github-dark .markdown-body { box-shadow: 0 0 0 1px #3d444d; }
+  .md2pdf-toolbar-host { zoom: 1.3333; }      /* undo base.css's page zoom for the toolbar */
+  .md2pdf-viewer #TOC.toc-no-pages .toc-dots, .md2pdf-viewer #TOC.toc-no-pages .toc-page { display: none; }
+}
+@media print {
+  .md2pdf-toolbar-host { display: none !important; }
+  body.md2pdf-viewer { padding: 0; }
+  .md2pdf-viewer .markdown-body { margin: 0; padding: 0; box-shadow: none; }
+}

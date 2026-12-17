@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# host-manifest chrome|firefox HOST_PATH ALLOWED_FILE — prints the native messaging host manifest that
+# registers md2pdf's browser helper (used by install.sh and `make install`).
+set -euo pipefail
+kind="$1" path="$2" allowed="$3"
+if [[ "$kind" == chrome ]]; then key=allowed_origins; ids="$(grep '^chrome-extension://' "$allowed")"
+else key=allowed_extensions; ids="$(grep -v '^chrome-extension://' "$allowed")"; fi
+printf '{\n  "name": "io.github.ctxtarc.md2pdf",\n  "description": "md2pdf: PDF export for the md2pdf browser extension",\n'
+list=""
+while IFS= read -r id; do [[ -n "$id" ]] && list+="${list:+, }\"$id\""; done <<<"$ids"
+printf '  "path": "%s",\n  "type": "stdio",\n  "%s": [%s]\n}\n' "$path" "$key" "$list"

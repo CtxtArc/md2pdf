@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "md2pdf",
+  "version": "0.0.0",
+  "description": "Renders Markdown files with md2pdf's themes (mermaid, math, alerts, code) and prints them or exports them with the md2pdf command line.",
+  "homepage_url": "https://github.com/CtxtArc/md2pdf",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "96": "icons/icon-96.png", "128": "icons/icon-128.png" },
+  "action": { "default_title": "md2pdf options", "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" } },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "permissions": ["storage", "nativeMessaging"],
+  "host_permissions": ["*://*/*", "file:///*"],
+  "background": {},
+  "content_scripts": [{
+    "matches": ["file:///*", "*://*/*"],
+    "include_globs": ["*.md", "*.md?*", "*.md#*", "*.markdown", "*.markdown?*", "*.markdown#*", "*.mdown", "*.mkd", "*.mkdn"],
+    "js": ["vendor/markdown-it.min.js", "vendor/markdown-it-footnote.min.js", "vendor/js-yaml.min.js", "vendor/purify.min.js",
+           "vendor/highlight.min.js", "vendor/katex.min.js", "vendor/mermaid.min.js", "viewer.js", "page.js"],
+    "run_at": "document_end"
+  }],
+  "web_accessible_resources": [{
+    "resources": ["base.css", "viewer.css", "hljs-map.css", "themes/*", "vendor/katex.min.css", "vendor/fonts/*"],
+    "matches": ["<all_urls>"]
+  }],
+  "chromium": { "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxh8DY4ReO0XSuonh8SUd1Vm6p7GrybHCMkZRO+6RUN5mLqbSKsFjeUZVPTMQmGqMYnsShIPkHoyBJkmFwddcR3MIgTCbgsGy93ibulF9n73qEi7pJsZMta+mRoAHIy8oKh5RDoxBzEuVmzk/q0i4up771t6HK7wvTmmDvZEC1d/QiRqI6adpmA4gTvNHpklAqOUeZMdi31/FyJED0T4EakPf92WecEUSEhy5RFC5hTZ+d4S055F/MtQEXXuOpwSN6kxAo722DM6zevpywrsPX92K0UNkN3OBDJc2RkxZ9k7O9maKE4PcXWaRZ6k7PQq2ZgkG/WvEMkUfpntFUct7IwIDAQAB", "background": { "service_worker": "background.js" }, "minimum_chrome_version": "120" },
+  "firefox": {
+    "background": { "scripts": ["background.js"] },
+    "browser_specific_settings": { "gecko": { "id": "md2pdf@ctxtarc.github.io", "strict_min_version": "140.0", "data_collection_permissions": { "required": ["none"] } } }
+  }
+}
