@@ -15,11 +15,12 @@
 #   --katex-file FILE     bundle this KaTeX package (katex-X.Y.Z.tgz from npm) instead of downloading one
 #   --no-katex            don't bundle KaTeX (it is then loaded from the CDN at build time)
 #   --no-completions      don't install the bash/zsh/fish completions
+#   --no-browser-helper   don't register the helper used by the md2pdf browser extension (needs python3)
 #   --uninstall           remove md2pdf from the prefix
 set -euo pipefail
 
 REPO="${MD2PDF_REPO:-CtxtArc/md2pdf}"
-prefix=""; ref=""; mermaid="default"; mermaid_file=""; katex="default"; katex_file=""; completions=1; uninstall=0
+prefix=""; ref=""; mermaid="default"; mermaid_file=""; katex="default"; katex_file=""; completions=1; helper=1; uninstall=0
 
 die()  { echo "install.sh: $*" >&2; exit 1; }
 info() { echo "• $*"; }
@@ -39,8 +40,9 @@ while (($#)); do
     --katex-file)      katex_file="${2:?}"; shift ;;
     --no-katex)        katex="none" ;;
     --no-completions)  completions=0 ;;
+    --no-browser-helper) helper=0 ;;
     --uninstall)       uninstall=1 ;;
-    -h|--help)         sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help)         sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *)                 die "unknown option $1 (see --help)" ;;
   esac
   shift
@@ -55,10 +57,31 @@ comp_bash="$prefix/share/bash-completion/completions/md2pdf"
 comp_zsh="$prefix/share/zsh/site-functions/_md2pdf"
 comp_fish="$prefix/share/fish/vendor_completions.d/md2pdf.fish"
 
+# where browsers look for native messaging hosts (the md2pdf extension's "Export PDF" button)
+HOST_NAME=io.github.ctxtarc.md2pdf
+host_dirs() {  # "kind dir" per line: system-wide for a system install, else the user's installed browsers
+  if [[ "$prefix" != "$HOME"/* ]]; then
+    echo "chrome /etc/opt/chrome/native-messaging-hosts"
+    echo "chrome /etc/chromium/native-messaging-hosts"
+    echo "firefox /usr/lib/mozilla/native-messaging-hosts"
+    return
+  fi
+  local c="${XDG_CONFIG_HOME:-$HOME/.config}" d
+  for d in google-chrome google-chrome-beta google-chrome-unstable chromium BraveSoftware/Brave-Browser vivaldi microsoft-edge; do
+    [[ -d "$c/$d" ]] && echo "chrome $c/$d/NativeMessagingHosts"
+  done
+  [[ -d "$HOME/.mozilla" ]] && echo "firefox $HOME/.mozilla/native-messaging-hosts"
+  [[ -d "$HOME/.librewolf" ]] && echo "firefox $HOME/.librewolf/native-messaging-hosts"
+  return 0
+}
+
 # ------------------------------------------------------------------ uninstall
 if ((uninstall)); then
   [[ -f "$share/.installed-by" ]] || die "no md2pdf installed by install.sh in $prefix"
   rm -f "$bindir/md2pdf" "$comp_bash" "$comp_zsh" "$comp_fish"
+  while read -r _ d; do
+    grep -qsF "$share/native-host/md2pdf-host" "$d/$HOST_NAME.json" && rm -f "$d/$HOST_NAME.json"
+  done < <(host_dirs)
   rm -rf "$share"
   info "md2pdf removed from $prefix"
   exit 0
@@ -174,6 +197,22 @@ if ((completions)); then
   install -Dm644 "$src/share/md2pdf/completions/md2pdf.bash" "$comp_bash"
   install -Dm644 "$src/share/md2pdf/completions/_md2pdf" "$comp_zsh"
   install -Dm644 "$src/share/md2pdf/completions/md2pdf.fish" "$comp_fish"
+fi
+
+if ((helper)); then
+  if command -v python3 >/dev/null; then
+    hostbin="$share/native-host/md2pdf-host"
+    chmod 755 "$hostbin" "$share/native-host/host-manifest"
+    registered=0
+    while read -r kind d; do
+      mkdir -p "$d" 2>/dev/null || continue
+      bash "$share/native-host/host-manifest" "$kind" "$hostbin" "$share/native-host/allowed-extensions" \
+        > "$d/$HOST_NAME.json" && registered=$((registered + 1))
+    done < <(host_dirs)
+    ((registered)) && info "browser extension helper registered for $registered browser profile location(s)"
+  else
+    echo "  · python3 not found: the browser extension's Export button won't work (the viewer does)"
+  fi
 fi
 
 libs="mermaid ${mermaid/none/not bundled}, KaTeX ${katex/none/not bundled}"

@@ -1,11 +1,11 @@
 # Maintainer: CtxtArc <54121021+CtxtArc@users.noreply.github.com>
 pkgname=md2pdf-ctxtarc
 _name=md2pdf
-pkgver=1.1.0
+pkgver=1.2.0
 _mermaidver=9.2.2
 _katexver=0.19.1
 pkgrel=1
-pkgdesc="GitHub-looking PDFs from Markdown (pandoc + headless Chromium): themes, mermaid, math, cover pages, TOC"
+pkgdesc="GitHub-looking PDFs from Markdown (pandoc + headless Chromium): themes, mermaid, math, cover pages, TOC, browser extension helper"
 arch=('any')
 url="https://github.com/CtxtArc/md2pdf"
 license=('MIT')
@@ -14,6 +14,7 @@ optdepends=('chromium: PDF rendering (or google-chrome, or set MD2PDF_CHROME)'
             'google-chrome: PDF rendering'
             'poppler: page numbers in tables of contents'
             'inotify-tools: instant rebuilds with --watch'
+            'python: Export button of the md2pdf browser extension'
             'curl: md2pdf --update --check')
 provides=("$_name")
 conflicts=("$_name")

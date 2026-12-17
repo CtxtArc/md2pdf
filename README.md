@@ -35,6 +35,8 @@ md2pdf --watch draft.md --open                    # rebuild on every save
 
 - **Watch mode**, **shell completion** (bash, zsh, fish), French/German/Spanish/Italian labels.
 - **Offline**: mermaid and KaTeX are bundled at install time.
+- **Browser extension** for Chromium and Firefox: opens `.md` files and raw Markdown URLs rendered with these themes, ready to print or to export through md2pdf (see [extension/](extension/README.md)).
+- **`--safe`** for documents you don't trust: no raw HTML, no local files.
 
 ## Install
 
@@ -64,6 +66,7 @@ From a clone: `./install.sh`, with the same options:
 | `--mermaid-file FILE`, `--katex-file FILE` | bundle files you already have (offline installs; KaTeX as its npm `.tgz`) |
 | `--no-mermaid`, `--no-katex` | don't bundle them; they're loaded from the CDN when a document needs them |
 | `--no-completions` | skip the shell completions |
+| `--no-browser-helper` | don't register the browser extension's Export helper (it needs `python3`) |
 | `--uninstall` | remove md2pdf from the prefix |
 
 zsh users installing into `~/.local`: add `fpath=(~/.local/share/zsh/site-functions $fpath)` before `compinit`.
@@ -83,6 +86,7 @@ structure   --toc / --no-toc   --toc-depth N   --cover / --no-cover   -N, --numb
             --chapters   --header "TEXT"   --footer "TEXT"   --no-page-numbers
             --sign   --sign-text "TEXT"   --no-outline   --no-highlight
 output      -o, --output FILE   -w, --watch   --open   --config FILE   --no-config
+            --safe   --base-url URL
 maintenance --doctor   --update [--check]   -V, --version   -h, --help
 ```
 
@@ -90,6 +94,8 @@ maintenance --doctor   --update [--check]   -V, --version   -h, --help
 - `--margin`: CSS order, mm by default: `20`, `15 13`, `15mm 13mm 16mm 13mm`, `2cm`.
 - `--header` / `--footer`: one text is centered; `"left | center | right"` uses the three positions. The default footer is `{page} / {pages}`.
 - `--sign`: colophon line in the bottom margin of page 1, signed CtxtArc (`--sign-text` for your own text).
+- `--safe`: for documents you don't trust, for example downloaded from the web. Normally the document's raw HTML and JavaScript run in Chromium with access to your files. `--safe` drops raw HTML (the layout markers stay), embedded content, and images that point at local files.
+- `--base-url URL`: resolve the document's relative image paths against `URL`, for a Markdown file that came from a web page.
 - `md2pdf IN.md OUT.pdf`, the v1 syntax, still works.
 
 ### Front matter
@@ -183,6 +189,17 @@ The built-in themes in [`share/md2pdf/themes`](share/md2pdf/themes) show what to
 - the `--hl-*` variables for code colors
 - `@page` rules for the header and footer font
 
+## Browser extension
+
+[`extension/`](extension/README.md) is a browser extension in the spirit of *Markdown Viewer*. It opens local `.md` files and raw Markdown URLs rendered with md2pdf's themes, adds a toolbar (theme, paper, contents, numbering, cover), and offers two ways out:
+
+- **Print…**: the browser's print dialog.
+- **Export PDF**: the md2pdf CLI through a native messaging helper that `install.sh` registers. The PDF is identical to a command-line build.
+
+```bash
+make extension     # → extension/dist/chromium and extension/dist/firefox (load unpacked; zips for releases)
+```
+
 ## How it works
 
 1. **pandoc** reads the front matter with a small Lua writer ([`meta.lua`](share/md2pdf/meta.lua)), then turns the Markdown into one HTML page with [`template.html`](share/md2pdf/template.html), [`base.css`](share/md2pdf/base.css) and the theme.
@@ -196,6 +213,8 @@ make vendor       # bundle mermaid and KaTeX in the checkout (gitignored), so bi
 make test         # tests (needs poppler)
 make lint         # shellcheck
 make showcase     # examples/showcase-<theme>.pdf for every theme
+make extension    # build the browser extension (node/npm)
+python3 tests/extension.py   # extension end-to-end test (playwright)
 ```
 
 The repository uses the same layout as an install (`bin/`, `share/md2pdf/`), so `bin/md2pdf` runs from a clone. `MD2PDF_KEEP_HTML=1` keeps the intermediate HTML next to the input, so you can debug a layout in a browser.

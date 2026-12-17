@@ -7,8 +7,10 @@
 //  5. table of contents: dotted leaders and page numbers (two prints, see bin/md2pdf)
 //  6. fit: wide content to landscape pages, diagrams scaled to one page, cover page height
 (async function () {
+  if (window.MD2PDF_WAIT) await window.MD2PDF_WAIT;     // the browser extension builds the page first
   const C = window.MD2PDF || {};
   const root = document.querySelector(".markdown-body");
+  if (!root) return;
   const fr = /^fr/i.test(C.lang || "");
 
   // ---------- page geometry (mm → layout px) ----------
@@ -24,6 +26,18 @@
   const pageH = px * (ph - mt - mb);                   // portrait content height
   const tallP = pageH * 0.97;                          // with a safety margin
   const tallL = px * (pw - mt - mb) * 0.97;            // landscape content height
+
+  // ---------- 0) documents that came from elsewhere ----------
+  // --base-url: relative and root-relative paths resolve against the document's original URL.
+  // --safe: no embedded content at all, and no image may point at a local file.
+  if (C.safe) root.querySelectorAll("embed, object, iframe, frame, video, audio, source, track, portal")
+    .forEach(e => e.remove());
+  if (C.baseUrl || C.safe) root.querySelectorAll("img[src]").forEach(img => {
+    let url;
+    try { url = new URL(img.getAttribute("src"), C.baseUrl || document.baseURI); } catch (e) { img.remove(); return; }
+    if (C.safe && !/^(https?|data):$/.test(url.protocol)) { img.remove(); return; }
+    img.src = url.href;
+  });
 
   // ---------- 1) alerts ----------
   const ALERTS = {
@@ -114,7 +128,7 @@
       const noMax = { useMaxWidth: false };
       const font = getComputedStyle(root).fontFamily;
       mermaid.initialize({
-        startOnLoad: false, theme: C.mermaidTheme || "default", securityLevel: "loose", fontFamily: font,
+        startOnLoad: false, theme: C.mermaidTheme || "default", securityLevel: "strict", fontFamily: font,
         flowchart: noMax, sequence: { ...noMax, mirrorActors: false }, gantt: noMax, class: noMax,
         state: noMax, er: noMax, pie: noMax, journey: noMax, requirement: noMax, gitGraph: noMax,
       });

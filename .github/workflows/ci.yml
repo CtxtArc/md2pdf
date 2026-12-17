@@ -40,3 +40,26 @@ jobs:
         with:
           name: pdfs-${{ matrix.libs }}
           path: tests/out/**/*.pdf
+
+  extension:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y pandoc poppler-utils
+          pip install playwright && python -m playwright install --with-deps chromium
+      - name: Build
+        run: make vendor extension
+      - name: Lint (Firefox add-on linter)
+        run: npx --yes web-ext@8 lint -s extension/dist/firefox
+      - name: End-to-end test (Chromium + native host)
+        run: MD2PDF_CHROME="$(command -v google-chrome)" python3 tests/extension.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extension
+          path: extension/dist/*.zip
+

@@ -104,4 +104,58 @@ grep -q "Table des matières" <<<"$(text "$p/plain.pdf")" && bad "--no-toc didn'
 pdfinfo "$p/letter.pdf" | grep -q "792 x 612" && ok "Letter landscape" || bad "Letter landscape: $(pdfinfo "$p/letter.pdf" | grep 'Page size')"
 rm -rf "$XDG_CONFIG_HOME/md2pdf"
 
+echo "--safe: a hostile document"
+h="$out/hostile"; mkdir -p "$h"; echo "LOCAL-SECRET-123" > "$h/secret.txt"
+cat > "$h/evil.md" <<'MD'
+# Hostile
+
+<script>document.body.insertAdjacentHTML('beforeend', '<p>SCRIPT-RAN</p>')</script>
+
+<img src="x" onerror="document.body.insertAdjacentHTML('beforeend', '<p>HANDLER-RAN</p>')">
+
+<iframe src="secret.txt"></iframe>
+
+![file](secret.txt)
+
+<!-- pagebreak -->
+
+After the marker.
+MD
+"$md2pdf" --no-config "$h/evil.md" -o "$h/unsafe.pdf" >/dev/null 2>&1
+grep -q "SCRIPT-RAN" <<<"$(text "$h/unsafe.pdf")" && ok "without --safe the script runs (expected)" || bad "unsafe build: script didn't run"
+"$md2pdf" --no-config --safe "$h/evil.md" -o "$h/safe.pdf" >/dev/null 2>&1
+t="$(text "$h/safe.pdf")"
+grep -qE "SCRIPT-RAN|HANDLER-RAN" <<<"$t" && bad "--safe: script or handler ran" || ok "--safe: no script, no handler"
+grep -q "LOCAL-SECRET-123" <<<"$t" && bad "--safe: local file embedded" || ok "--safe: no local file"
+[[ "$(pages "$h/safe.pdf")" == 2 ]] && grep -q "After the marker" <<<"$(text -f 2 -l 2 "$h/safe.pdf")" \
+  && ok "--safe keeps the layout markers" || bad "--safe dropped the pagebreak marker"
+
+echo "browser extension helper (native messaging host)"
+if command -v python3 >/dev/null; then
+  hostbin="$root/share/md2pdf/native-host/md2pdf-host"
+  [[ "$md2pdf" != "$root/bin/md2pdf" ]] && hostbin="$(dirname "$(dirname "$md2pdf")")/share/md2pdf/native-host/md2pdf-host"
+  res="$(HOME="$h" python3 - "$hostbin" "$h" <<'PY'
+import json, struct, subprocess, sys
+host, d = sys.argv[1], sys.argv[2]
+msgs = [{"cmd": "ping"},
+        {"cmd": "export", "source": "file", "path": d + "/evil.md", "options": {"theme": "minimal", "toc": True}},
+        {"cmd": "export", "source": "text", "text": open(d + "/evil.md").read(), "name": "web.md", "url": "https://example.org/web.md", "options": {}},
+        {"cmd": "export", "source": "file", "path": "/etc/passwd", "options": {}},
+        {"cmd": "export", "source": "file", "path": d + "/evil.md", "options": {"theme": "../x"}}]
+data = b"".join(struct.pack("=I", len(b := json.dumps(m).encode())) + b for m in msgs)
+out = subprocess.run([host], input=data, capture_output=True, timeout=300).stdout
+while out:
+    n = struct.unpack("=I", out[:4])[0]; r = json.loads(out[4:4 + n]); out = out[4 + n:]
+    print("ok" if r.get("ok") else "err", r.get("path", r.get("error", "")))
+PY
+)"
+  mapfile -t r <<<"$res"
+  [[ "${r[0]}" == "ok "* ]] && ok "ping" || bad "ping: ${r[0]}"
+  [[ "${r[1]}" == "ok $h/evil.pdf" && -s "$h/evil.pdf" ]] && ok "export a local file next to it" || bad "local export: ${r[1]}"
+  [[ "${r[2]}" == "ok "*web.pdf ]] && ! grep -q SCRIPT-RAN <<<"$(text "${r[2]#ok }")" && ok "export a web document in safe mode" || bad "web export: ${r[2]}"
+  [[ "${r[3]}" == "err "* && "${r[4]}" == "err "* ]] && ok "refuses non-Markdown files and bad options" || bad "validation: ${r[3]} / ${r[4]}"
+else
+  echo "  skip (no python3)"
+fi
+
 ((fail)) && { echo "FAILED"; exit 1; } || echo "all tests passed"

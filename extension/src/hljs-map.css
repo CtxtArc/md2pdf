@@ -1,0 +1,13 @@
+/* highlight.js token classes -> the theme's --hl-* colors (the CLI uses pandoc's classes, see base.css) */
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-meta .hljs-keyword { color: var(--hl-keyword); }
+.hljs-type, .hljs-built_in, .hljs-title.class_, .hljs-selector-class { color: var(--hl-type); }
+.hljs-title, .hljs-title.function_, .hljs-section { color: var(--hl-function); }
+.hljs-string, .hljs-regexp, .hljs-symbol, .hljs-char.escape_, .hljs-template-tag { color: var(--hl-string); }
+.hljs-number, .hljs-bullet { color: var(--hl-number); }
+.hljs-comment, .hljs-quote { color: var(--hl-comment); font-style: italic; }
+.hljs-operator, .hljs-punctuation { color: var(--hl-operator); }
+.hljs-attr, .hljs-attribute, .hljs-meta, .hljs-selector-attr, .hljs-selector-pseudo, .hljs-tag { color: var(--hl-attribute); }
+.hljs-variable, .hljs-params, .hljs-template-variable, .hljs-property, .hljs-selector-id { color: var(--hl-variable); }
+.hljs-deletion { color: var(--hl-error); }
+.hljs-addition, .hljs-name, .hljs-link { color: var(--hl-other); }
+.hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: bold; }

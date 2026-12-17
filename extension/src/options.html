@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>md2pdf options</title>
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <h1><img src="icons/icon-48.png" alt="" width="32" height="32"> md2pdf</h1>
+  <p class="lead">Opens Markdown files (<code>file:///…/README.md</code>, raw <code>.md</code> URLs) rendered with md2pdf's themes,
+  ready to print or to export with the md2pdf command-line tool.</p>
+
+  <section>
+    <h2>Defaults</h2>
+    <p class="hint">Used for every document. A document's front matter (<code>md2pdf:</code> block) and the toolbar override them.</p>
+    <div class="grid">
+      <label for="theme">Theme</label>
+      <select id="theme"><option>github</option><option>github-dark</option><option>academic</option><option>minimal</option><option>report</option></select>
+      <label for="paper">Paper</label>
+      <select id="paper"><option>A4</option><option>A5</option><option>A3</option><option>B5</option><option>Letter</option><option>Legal</option></select>
+      <label for="toc">Table of contents</label><input type="checkbox" id="toc">
+      <label for="number_sections">Numbered sections</label><input type="checkbox" id="number_sections">
+      <label for="cover">Cover page</label><input type="checkbox" id="cover">
+    </div>
+    <p class="saved" id="saved"></p>
+  </section>
+
+  <section>
+    <h2>Access</h2>
+    <ul class="status">
+      <li id="st-file">…</li>
+      <li id="st-hosts">…</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Export with md2pdf</h2>
+    <p id="st-native">Checking for the md2pdf command-line tool…</p>
+    <p class="hint">The <b>Export PDF</b> button runs md2pdf on your computer, so the PDF is exactly what the command line makes:
+    page numbers in the table of contents, bookmarks, landscape pages. It needs md2pdf 1.2+ installed with its
+    <code>install.sh</code>, which also registers the browser helper:</p>
+    <pre>curl -fsSL https://raw.githubusercontent.com/CtxtArc/md2pdf/main/install.sh | bash</pre>
+    <p class="hint">Local files are exported next to the Markdown file; web pages go to your Downloads folder,
+    in md2pdf's <code>--safe</code> mode (no raw HTML, no local files).</p>
+    <div class="grid">
+      <label for="open_after">Open the PDF after exporting</label><input type="checkbox" id="open_after">
+    </div>
+  </section>
+</main>
+<script src="options.js"></script>
+</body>
+</html>

@@ -9,7 +9,14 @@ SHARE  = $(DESTDIR)$(PREFIX)/share/md2pdf
 COMP   = share/md2pdf/completions
 VENDOR = share/md2pdf/vendor
 
-.PHONY: all vendor install uninstall test lint demo showcase clean
+# where packaged installs register the browser extension's helper (system-wide native messaging hosts)
+CHROME_HOSTS   ?= /etc/opt/chrome/native-messaging-hosts
+CHROMIUM_HOSTS ?= /etc/chromium/native-messaging-hosts
+MOZILLA_HOSTS  ?= /usr/lib/mozilla/native-messaging-hosts
+HOST           = $(PREFIX)/share/md2pdf/native-host/md2pdf-host
+NH             = share/md2pdf/native-host
+
+.PHONY: all vendor install uninstall test lint demo showcase extension clean
 
 all: vendor
 
@@ -33,6 +40,12 @@ install:
 	  VERSION MERMAID_VERSION KATEX_VERSION
 	for t in share/md2pdf/themes/*/; do install -Dm644 -t $(SHARE)/themes/$$(basename $$t) $$t*; done
 	install -Dm644 -t $(SHARE)/completions $(COMP)/*
+	install -Dm755 -t $(SHARE)/native-host $(NH)/md2pdf-host $(NH)/host-manifest
+	install -Dm644 -t $(SHARE)/native-host $(NH)/allowed-extensions
+	for d in $(CHROME_HOSTS) $(CHROMIUM_HOSTS); do install -d $(DESTDIR)$$d && \
+	  bash $(NH)/host-manifest chrome $(HOST) $(NH)/allowed-extensions > $(DESTDIR)$$d/io.github.ctxtarc.md2pdf.json; done
+	install -d $(DESTDIR)$(MOZILLA_HOSTS) && \
+	  bash $(NH)/host-manifest firefox $(HOST) $(NH)/allowed-extensions > $(DESTDIR)$(MOZILLA_HOSTS)/io.github.ctxtarc.md2pdf.json
 	install -Dm644 $(COMP)/md2pdf.bash $(DESTDIR)$(PREFIX)/share/bash-completion/completions/md2pdf
 	install -Dm644 $(COMP)/_md2pdf $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_md2pdf
 	install -Dm644 $(COMP)/md2pdf.fish $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d/md2pdf.fish
@@ -47,12 +60,19 @@ uninstall:
 	rm -f $(BIN)/md2pdf $(DESTDIR)$(PREFIX)/share/bash-completion/completions/md2pdf \
 	  $(DESTDIR)$(PREFIX)/share/zsh/site-functions/_md2pdf $(DESTDIR)$(PREFIX)/share/fish/vendor_completions.d/md2pdf.fish
 	rm -rf $(SHARE)
+	rm -f $(DESTDIR)$(CHROME_HOSTS)/io.github.ctxtarc.md2pdf.json $(DESTDIR)$(CHROMIUM_HOSTS)/io.github.ctxtarc.md2pdf.json \
+	  $(DESTDIR)$(MOZILLA_HOSTS)/io.github.ctxtarc.md2pdf.json
 
 test:
 	tests/run.sh
 
 lint:
-	shellcheck bin/md2pdf install.sh tests/run.sh
+	shellcheck bin/md2pdf install.sh tests/run.sh extension/build.sh $(NH)/host-manifest
+	python3 -m py_compile $(NH)/md2pdf-host
+
+# browser extension: extension/dist/{chromium,firefox}/ (load unpacked) and zips; needs node/npm
+extension:
+	extension/build.sh
 
 demo:
 	bin/md2pdf --sign examples/demo.md
@@ -61,4 +81,4 @@ showcase:
 	for t in $$(bin/md2pdf --list-themes); do bin/md2pdf -t $$t examples/showcase.md -o examples/showcase-$$t.pdf; done
 
 clean:
-	rm -f examples/*.pdf tests/out/*.pdf
+	rm -rf examples/*.pdf tests/out extension/dist

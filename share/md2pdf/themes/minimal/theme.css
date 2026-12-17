@@ -70,6 +70,7 @@
 #TOC li { margin: .45em 0; }
 #TOC > ul > li { font-weight: 650; margin-top: .9em; }
 #TOC > ul > li li { font-weight: 400; color: #3a3a3c; }
+#TOC a { border-bottom: 0; }
 #TOC a .toc-dots { border-bottom-style: solid; opacity: .15; }
 #TOC a .toc-page { color: var(--accent); font-weight: 600; }
 .katex { color: var(--fg); }
